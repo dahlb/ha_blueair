@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import ClientConnectionError
@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 import pytest
 
+from custom_components.ha_blueair.coordinator import BlueairUpdateCoordinator
 from custom_components.ha_blueair.fan import (
     _CLASSIC_PRESETS,
     _COMBO_PRESETS,
@@ -581,7 +582,12 @@ def _family_coordinator(**attributes: Any) -> SimpleNamespace:
             "set_fan_speed",
         )
     }
-    return SimpleNamespace(**fields, **setters)
+    coordinator = SimpleNamespace(**fields, **setters)
+    # Use the real check, so the family tests cover what the fan relies on.
+    coordinator.is_heater_cooler = lambda: BlueairUpdateCoordinator.is_heater_cooler(
+        cast("BlueairUpdateCoordinator", coordinator)
+    )
+    return coordinator
 
 
 @pytest.mark.parametrize(

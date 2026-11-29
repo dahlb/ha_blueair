@@ -344,6 +344,29 @@ class BlueairUpdateCoordinator(ABC, DataUpdateCoordinator[str]):
     def cool_fan_speed(self) -> Capability[int]:
         """Return the cool fan speed."""
 
+    def is_heater_cooler(self) -> bool:
+        """Return whether the device is a T10i / T20i-style heater/cooler.
+
+        Heater/coolers declare ``mainmode`` together with heating or cooling
+        fields. A ``mainmode`` field by itself isn't enough: Signature
+        purifiers on newer firmware declare it too, always 0 (issue #491).
+
+        Returns:
+            bool: True when the device has ``mainmode`` and a temperature,
+            heating or cooling field.
+        """
+        if self.main_mode is NotImplemented:
+            return False
+        return any(
+            value is not NotImplemented
+            for value in (
+                self.temperature,
+                self.heat_sub_mode,
+                self.heat_temp,
+                self.cool_sub_mode,
+            )
+        )
+
     @property
     @abstractmethod
     def ap_sub_mode(self) -> Capability[int]:

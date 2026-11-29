@@ -351,33 +351,6 @@ _COMBO_PRESETS = _ModeFieldPresets(
 )
 
 
-def _is_heater_cooler(coordinator: BlueairUpdateCoordinatorDeviceAws) -> bool:
-    """Return whether the device is a T10i / T20i-style heater/cooler.
-
-    Heater/coolers declare ``mainmode`` together with heating or cooling
-    fields. A ``mainmode`` field by itself isn't enough: Signature purifiers
-    on newer firmware declare it too (issue #491).
-
-    Args:
-        coordinator: The device's coordinator.
-
-    Returns:
-        bool: True when the device has ``mainmode`` and a temperature,
-        heating or cooling field.
-    """
-    if coordinator.main_mode is NotImplemented:
-        return False
-    return any(
-        value is not NotImplemented
-        for value in (
-            coordinator.temperature,
-            coordinator.heat_sub_mode,
-            coordinator.heat_temp,
-            coordinator.cool_sub_mode,
-        )
-    )
-
-
 def _preset_family(coordinator: BlueairUpdateCoordinatorDeviceAws) -> _PresetFamily:
     """Return how the device reports and switches its presets.
 
@@ -389,7 +362,8 @@ def _preset_family(coordinator: BlueairUpdateCoordinatorDeviceAws) -> _PresetFam
     excluded by this gate — see the constant's docstring in
     ``blueair_api/device_aws.py``. Issues: dahlb/ha_blueair#348 and #261.
 
-    T10i / T20i heater/coolers are excluded (see ``_is_heater_cooler``). A
+    T10i / T20i heater/coolers are excluded (see
+    ``BlueairUpdateCoordinator.is_heater_cooler``). A
     T10i (firmware 1.1.6) reports neither ``automode`` nor ``nightmode``, but
     its ``apsubmode`` only means manual / auto while in fan-only mode, and
     the climate entity already controls it (issue #268). ``mainmode`` alone
@@ -414,7 +388,7 @@ def _preset_family(coordinator: BlueairUpdateCoordinatorDeviceAws) -> _PresetFam
         coordinator.ap_sub_mode is not NotImplemented
         and coordinator.fan_auto_mode is NotImplemented
         and coordinator.night_mode is NotImplemented
-        and not _is_heater_cooler(coordinator)
+        and not coordinator.is_heater_cooler()
     ):
         return _SIGNATURE_PRESETS
     if coordinator.combo_mode is not NotImplemented:

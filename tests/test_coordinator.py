@@ -25,6 +25,7 @@ from custom_components.ha_blueair.const import DOMAIN
 
 from .conftest import (
     FakeMqtt,
+    make_aws_device,
     make_climate_device,
     make_humidifier,
     make_legacy_device,
@@ -357,6 +358,7 @@ async def test_legacy_coordinator_reports_aws_only_features_as_unsupported(
         command = getattr(coordinator, name)
         with pytest.raises(NotImplementedError):
             await (command() if value is None else command(value))
+    assert not coordinator.is_heater_cooler()
     assert coordinator.fan_speed == 2
     assert coordinator.brightness == round(2 * 255 / 4)
 
@@ -462,3 +464,41 @@ async def test_aws_coordinator_timer_hour_format_and_heat_temp_writes(
             await coordinator.set_heat_temp(value)
         assert err.value.translation_key == "invalid_temperature"
     assert len(device.api.writes) == writes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        # Each heating, cooling or temperature field marks a heater/cooler.
+        ({"main_mode": 0, "heat_sub_mode": 1}, True),
+        ({"main_mode": 0, "heat_temp": 220}, True),
+        ({"main_mode": 0, "cool_sub_mode": 1}, True),
+        ({"main_mode": 0, "temperature": 20}, True),
+        # Newer Signature firmware declares mainmode, always 0, and nothing else (#491).
+        ({"main_mode": 0, "ap_sub_mode": 2, "hw": "l_blue40"}, False),
+        # Climate fields without mainmode don't make a heater/cooler.
+        ({"temperature": 20, "heat_sub_mode": 1}, False),
+        ({}, False),
+    ],
+)
+async def test_is_heater_cooler_needs_main_mode_and_a_climate_field(
+    hass: HomeAssistant,
+    setup_blueair: Callable[..., Any],
+    attributes: dict[str, Any],
+    expected: bool,
+) -> None:
+    """Treat a device as a heater/cooler only for mainmode plus a climate field."""
+    entry = await setup_blueair(aws=[make_aws_device(**attributes)])
+
+    assert entry.runtime_data.aws_devices[0].is_heater_cooler() is expected
+
+
+@pytest.mark.asyncio
+async def test_climate_device_is_a_heater_cooler(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Treat the T10i-style climate device as a heater/cooler."""
+    entry = await setup_blueair(aws=[make_climate_device()])
+
+    assert entry.runtime_data.aws_devices[0].is_heater_cooler()
