@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import ClientConnectionError
@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 import pytest
 
+from custom_components.ha_blueair.coordinator import BlueairUpdateCoordinator
 from custom_components.ha_blueair.fan import (
     _CLASSIC_PRESETS,
     _COMBO_PRESETS,
@@ -280,7 +281,16 @@ async def test_heater_cooler_fan_has_no_signature_presets(
     """Offer no presets on a T10i, whose apsubmode the climate entity controls (#268)."""
     # Shape of a US T10i (firmware 1.1.6): no automode, nightmode or fanspeed.
     device = make_aws_device(
-        uuid="t10i-1", name="Bedroom", hw="t10i", standby=False, ap_sub_mode=1, main_mode=0
+        uuid="t10i-1",
+        name="Bedroom",
+        hw="t10i",
+        standby=False,
+        ap_sub_mode=1,
+        main_mode=0,
+        heat_sub_mode=1,
+        heat_temp=220,
+        cool_sub_mode=1,
+        temperature=20,
     )
     await setup_blueair(aws=[device])
 
@@ -288,6 +298,33 @@ async def test_heater_cooler_fan_has_no_signature_presets(
     assert state is not None
     assert state.attributes.get("preset_modes") is None
     assert entity_object(hass, "fan.bedroom_fan")._presets is _CLASSIC_PRESETS
+
+
+@pytest.mark.asyncio
+async def test_signature_fan_with_main_mode_keeps_presets(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep the Signature presets on a blue40 whose firmware declares mainmode (#491)."""
+    # Shape of a US Signature (l_blue40, firmware 1.1.0) from the #491
+    # diagnostics: mainmode=0 but no automode, nightmode, temperature or
+    # heating/cooling fields.
+    device = make_aws_device(
+        uuid="blue40-1",
+        name="Bedroom",
+        hw="l_blue40",
+        type_name="blue40",
+        standby=False,
+        fan_speed=11,
+        ap_sub_mode=2,
+        main_mode=0,
+    )
+    await setup_blueair(aws=[device])
+
+    state = hass.states.get("fan.bedroom_fan")
+    assert state is not None
+    assert state.attributes["preset_modes"] == ["manual_fan", "auto", "night", "eco"]
+    assert state.attributes["preset_mode"] == "auto"
+    assert entity_object(hass, "fan.bedroom_fan")._presets is _SIGNATURE_PRESETS
 
 
 @pytest.mark.asyncio
@@ -529,6 +566,10 @@ def _family_coordinator(**attributes: Any) -> SimpleNamespace:
         "fan_auto_mode": NotImplemented,
         "night_mode": NotImplemented,
         "main_mode": NotImplemented,
+        "temperature": NotImplemented,
+        "heat_sub_mode": NotImplemented,
+        "heat_temp": NotImplemented,
+        "cool_sub_mode": NotImplemented,
         **attributes,
     }
     setters = {
@@ -541,7 +582,12 @@ def _family_coordinator(**attributes: Any) -> SimpleNamespace:
             "set_fan_speed",
         )
     }
-    return SimpleNamespace(**fields, **setters)
+    coordinator = SimpleNamespace(**fields, **setters)
+    # Use the real check, so the family tests cover what the fan relies on.
+    coordinator.is_heater_cooler = lambda: BlueairUpdateCoordinator.is_heater_cooler(
+        cast("BlueairUpdateCoordinator", coordinator)
+    )
+    return coordinator
 
 
 @pytest.mark.parametrize(
@@ -551,7 +597,12 @@ def _family_coordinator(**attributes: Any) -> SimpleNamespace:
         # A device with automode as well uses the classic fields, not apsubmode.
         ({"ap_sub_mode": 0, "fan_auto_mode": False}, _CLASSIC_PRESETS),
         # A T10i heater/cooler has apsubmode in its own climate namespace.
-        ({"ap_sub_mode": 1, "main_mode": 0}, _CLASSIC_PRESETS),
+        ({"ap_sub_mode": 1, "main_mode": 0, "heat_sub_mode": 1}, _CLASSIC_PRESETS),
+        ({"ap_sub_mode": 1, "main_mode": 0, "cool_sub_mode": 1}, _CLASSIC_PRESETS),
+        ({"ap_sub_mode": 1, "main_mode": 0, "heat_temp": 220}, _CLASSIC_PRESETS),
+        ({"ap_sub_mode": 1, "main_mode": 0, "temperature": 20}, _CLASSIC_PRESETS),
+        # Newer Signature firmware declares mainmode too, with no climate fields (#491).
+        ({"ap_sub_mode": 2, "main_mode": 0}, _SIGNATURE_PRESETS),
         ({"combo_mode": 1}, _COMBO_PRESETS),
         ({"fan_auto_mode": False, "night_mode": False}, _CLASSIC_PRESETS),
         ({}, _CLASSIC_PRESETS),
