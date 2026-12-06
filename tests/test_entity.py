@@ -61,10 +61,10 @@ def load_entity() -> type[Any]:
 
 
 class AvailabilityTest(unittest.TestCase):
-    """Check that availability follows the poll result, not the cloud's online flag.
+    """Check that availability follows the poll result and the coordinator's online.
 
-    The online flag is informational only (issue #414); it is shown by the
-    online binary sensor instead.
+    Model-specific quirks (e.g. Sense+) live in the coordinator's online; see
+    test_coordinator.py.
     """
 
     @classmethod
@@ -78,12 +78,12 @@ class AvailabilityTest(unittest.TestCase):
         entity.coordinator = SimpleNamespace(last_update_success=success, online=online)
         return entity.available
 
-    def test_follows_the_poll_result_whatever_online_reports(self) -> None:
-        """Entities are available after a successful poll, even if the device reports offline."""
+    def test_requires_a_successful_poll_and_online(self) -> None:
+        """Entities are available only after a successful poll of an online device."""
         for success in (False, True):
             for online in (False, True, None):
                 with self.subTest(success=success, online=online):
-                    assert self.available(success, online) is success
+                    assert self.available(success, online) == (success and bool(online))
 
 
 if __name__ == "__main__":

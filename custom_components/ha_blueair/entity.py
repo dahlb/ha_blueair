@@ -144,12 +144,6 @@ class BlueairEntity[CoordinatorT: BlueairUpdateCoordinator = BlueairUpdateCoordi
 
     @property
     def available(self) -> bool:
-        """Return if entity is available.
-
-        Availability follows the poll result only. The cloud's online flag
-        (wifi_working) is often False, or stale, while the device works and
-        reports live state, and blueair_api documents it as informational
-        only, so it is shown by the online binary sensor instead of hiding
-        every entity (issues #287 and #414).
-        """
-        return self.coordinator.last_update_success
+        """Return if entity is available."""
+        # Model-specific quirks (e.g. Sense+) live in the coordinator's online.
+        return self.coordinator.last_update_success and bool(self.coordinator.online)
