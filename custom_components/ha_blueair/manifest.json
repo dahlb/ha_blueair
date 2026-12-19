@@ -14,7 +14,7 @@
   ],
   "quality_scale": "platinum",
   "requirements": [
-    "blueair-api==2.2.1"
+    "blueair-api==2.2.2"
   ],
   "version": "1.66.11"
 }
