@@ -369,6 +369,9 @@ def _preset_family(coordinator: BlueairUpdateCoordinatorDeviceAws) -> _PresetFam
     the climate entity already controls it (issue #268). ``mainmode`` alone
     doesn't mark a heater/cooler: Signature purifiers on newer firmware
     (``l_blue40``, firmware 1.1.0) declare it too, always 0 (issue #491).
+    So does the 2-in-1 Pro (``cmb2in1_ii_n``), which has no ``automode``,
+    ``nightmode`` or ``mode`` and switches presets via ``apsubmode`` like
+    the Signature series (issue #493).
 
     2-in-1 combo devices (e.g. DH3i) switch presets via ``mode``, exposed as
     ``combo_mode``. These devices declare neither ``automode`` nor

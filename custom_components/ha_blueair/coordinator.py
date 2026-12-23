@@ -350,17 +350,18 @@ class BlueairUpdateCoordinator(ABC, DataUpdateCoordinator[str]):
         Heater/coolers declare ``mainmode`` together with heating or cooling
         fields. A ``mainmode`` field by itself isn't enough: Signature
         purifiers on newer firmware declare it too, always 0 (issue #491).
+        Nor is a temperature reading: the 2-in-1 Pro purifier + humidifier
+        has ``mainmode`` and a room temperature sensor (issue #493).
 
         Returns:
-            bool: True when the device has ``mainmode`` and a temperature,
-            heating or cooling field.
+            bool: True when the device has ``mainmode`` and a heating or
+            cooling field.
         """
         if self.main_mode is NotImplemented:
             return False
         return any(
             value is not NotImplemented
             for value in (
-                self.temperature,
                 self.heat_sub_mode,
                 self.heat_temp,
                 self.cool_sub_mode,

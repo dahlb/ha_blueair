@@ -328,6 +328,40 @@ async def test_signature_fan_with_main_mode_keeps_presets(
 
 
 @pytest.mark.asyncio
+async def test_two_in_one_pro_fan_keeps_presets(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep the apsubmode presets on a 2-in-1 Pro, which reports a temperature (#493)."""
+    # Shape of a US 2-in-1 Pro (cmb2in1_ii_n, firmware 1.1.2) from the #493
+    # debug log: mainmode, apsubmode and a temperature sensor, but no
+    # automode, nightmode, mode, hummode or heating/cooling fields.
+    device = make_aws_device(
+        uuid="two-in-one-pro-1",
+        name="Bedroom",
+        hw="cmb2in1_ii_n",
+        type_name="cmb2in120",
+        standby=False,
+        fan_speed=11,
+        ap_sub_mode=1,
+        main_mode=0,
+        auto_regulated_humidity=40,
+        temperature=19,
+        humidity=56,
+    )
+    await setup_blueair(aws=[device])
+    entity_id = "fan.bedroom_fan"
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["preset_modes"] == ["manual_fan", "auto", "night", "eco"]
+    assert state.attributes["preset_mode"] == "manual_fan"
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, entity_id, preset_mode="night")
+    assert device.ap_sub_mode == 3
+    assert hass.states.get(entity_id).attributes["preset_mode"] == "night"
+
+
+@pytest.mark.asyncio
 async def test_combo_fan_uses_combo_mode_presets(
     hass: HomeAssistant, setup_blueair: Callable[..., Any]
 ) -> None:
@@ -600,9 +634,10 @@ def _family_coordinator(**attributes: Any) -> SimpleNamespace:
         ({"ap_sub_mode": 1, "main_mode": 0, "heat_sub_mode": 1}, _CLASSIC_PRESETS),
         ({"ap_sub_mode": 1, "main_mode": 0, "cool_sub_mode": 1}, _CLASSIC_PRESETS),
         ({"ap_sub_mode": 1, "main_mode": 0, "heat_temp": 220}, _CLASSIC_PRESETS),
-        ({"ap_sub_mode": 1, "main_mode": 0, "temperature": 20}, _CLASSIC_PRESETS),
         # Newer Signature firmware declares mainmode too, with no climate fields (#491).
         ({"ap_sub_mode": 2, "main_mode": 0}, _SIGNATURE_PRESETS),
+        # The 2-in-1 Pro has mainmode and a room temperature sensor (#493).
+        ({"ap_sub_mode": 1, "main_mode": 2, "temperature": 19}, _SIGNATURE_PRESETS),
         ({"combo_mode": 1}, _COMBO_PRESETS),
         ({"fan_auto_mode": False, "night_mode": False}, _CLASSIC_PRESETS),
         ({}, _CLASSIC_PRESETS),
