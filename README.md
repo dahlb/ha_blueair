@@ -15,7 +15,7 @@
 | custom\_components/ha\_blueair/coordinator\_device\_aws.py |      280 |        1 |       26 |        1 |     99% |       197 |
 | custom\_components/ha\_blueair/diagnostics.py              |       50 |        0 |       18 |        2 |     97% |72-\>77, 87-\>120 |
 | custom\_components/ha\_blueair/entity.py                   |       45 |        0 |        6 |        0 |    100% |           |
-| custom\_components/ha\_blueair/fan.py                      |      224 |        0 |       70 |        2 |     99% |299-\>exit, 512-\>exit |
+| custom\_components/ha\_blueair/fan.py                      |      224 |        0 |       70 |        2 |     99% |299-\>exit, 515-\>exit |
 | custom\_components/ha\_blueair/humidifier.py               |       90 |        0 |       12 |        0 |    100% |           |
 | custom\_components/ha\_blueair/light.py                    |      107 |        0 |       18 |        3 |     98% |94-\>96, 138-\>140, 182-\>184 |
 | custom\_components/ha\_blueair/mqtt\_mapping.py            |        9 |        0 |        4 |        0 |    100% |           |
