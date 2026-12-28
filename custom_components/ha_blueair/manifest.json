@@ -1,6 +1,11 @@
 {
   "domain": "ha_blueair",
   "name": "Blueair",
+  "categories": [
+    "climate.air_purifiers_humidifiers",
+    "climate.fans_ventilation",
+    "sensors.air_quality"
+  ],
   "codeowners": [
     "@dahlb"
   ],
