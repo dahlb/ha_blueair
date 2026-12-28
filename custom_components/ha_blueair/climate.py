@@ -269,7 +269,7 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             return HVACMode.OFF
 
         match _safe_int(self.coordinator.main_mode):
-            case 0:
+            case 0 | 5:
                 return HVACMode.FAN_ONLY
             case 1:
                 return HVACMode.HEAT
@@ -279,6 +279,13 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
 
     def _coordinator_fan_mode(self, hvac: HVACMode | None) -> str | None:
         if hvac == HVACMode.FAN_ONLY:
+            if _safe_int(self.coordinator.main_mode) == 5:
+                if _safe_int(self.coordinator.hum_sub_mode) == 2:
+                    return FanMode.AUTO.value
+                speed = self.coordinator.fan_speed
+                if speed in (None, NotImplemented):
+                    speed = self.coordinator.fan_speed_0
+                return _fan_mode_from_speed(speed)
             if _safe_int(self.coordinator.ap_sub_mode) == 2:
                 return FanMode.AUTO.value
             return _fan_mode_from_speed(self.coordinator.fan_speed_0)

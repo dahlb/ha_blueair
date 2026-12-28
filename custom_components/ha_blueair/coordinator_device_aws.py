@@ -234,11 +234,16 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
     @property
     def mood_brightness(self) -> Capability[int]:
         """Return the mood brightness."""
-        if self.blueair_api_device.mood_brightness not in (None, NotImplemented):
-            return value_to_brightness(
-                self.mood_brightness_scale, self.blueair_api_device.mood_brightness
-            )
-        return self.blueair_api_device.mood_brightness
+        raw = self.blueair_api_device.mood_brightness
+        if raw in (None, NotImplemented):
+            return raw
+        # 3-step lights (2-in-1 Pro, H76i) report 1/2/3. Map those discrete
+        # steps onto 1..255 so Warm (level 1) stays on instead of reading as 0.
+        if self.blueair_api_device.mood_brightness_max == 3:
+            if raw <= 0:
+                return 0
+            return round(min(raw, 3) / 3 * 255)
+        return value_to_brightness(self.mood_brightness_scale, raw)
 
     @property
     def mood_brightness_is_on(self) -> bool:
@@ -285,6 +290,15 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
     def ap_sub_mode(self) -> Capability[int]:
         """Return the air purifier sub mode."""
         return self.blueair_api_device.ap_sub_mode
+
+    @property
+    def hum_sub_mode(self) -> Capability[int]:
+        """Return the humidify sub mode.
+
+        Values follow the 2-in-1 Pro firmware enum: 1=Fan, 2=Auto, 3=Night,
+        5=Skin.
+        """
+        return self.blueair_api_device.hum_sub_mode
 
     @property
     def fan_speed_0(self) -> Capability[int]:
@@ -363,9 +377,14 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
 
     async def set_mood_brightness(self, mood_brightness: int) -> None:
         """Set the mood brightness."""
-        desired_brightness_in_range = ceil(
-            brightness_to_value(self.mood_brightness_scale, mood_brightness)
-        )
+        if self.blueair_api_device.mood_brightness_max == 3:
+            # Discrete Warm / Medium / Bright steps. Rounding HA brightness
+            # onto 1..3 maps 33% / 67% / 100% to 1 / 2 / 3.
+            desired_brightness_in_range = min(3, max(1, round(mood_brightness / 255 * 3)))
+        else:
+            desired_brightness_in_range = ceil(
+                brightness_to_value(self.mood_brightness_scale, mood_brightness)
+            )
 
         await self._async_device_command(
             self.blueair_api_device.set_mood_brightness(desired_brightness_in_range)
@@ -461,6 +480,11 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
     async def set_ap_sub_mode(self, value: int) -> None:
         """Set the air purifier sub mode."""
         await self._async_device_command(self.blueair_api_device.set_ap_sub_mode(value))
+        await self._async_refresh_after_command()
+
+    async def set_hum_sub_mode(self, value: int) -> None:
+        """Set the humidify sub mode."""
+        await self._async_device_command(self.blueair_api_device.set_hum_sub_mode(value))
         await self._async_refresh_after_command()
 
     async def set_fan_speed_0(self, value: int) -> None:

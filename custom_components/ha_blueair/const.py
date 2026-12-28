@@ -76,6 +76,7 @@ DEFAULT_FAN_SPEED_PERCENTAGE = 50
 MODE_FAN_SPEED = "fan_speed"
 MODE_AUTO = "auto"
 MODE_NIGHT = "night"
+MODE_SKIN = "skin"
 
 # Additional preset modes used by Blueair Signature-series air
 # purifiers (SP1i / SP3i / SP4i, type_name='blue40', hw='l_blue40'),

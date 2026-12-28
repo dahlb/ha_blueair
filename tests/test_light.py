@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, State
 import pytest
 from pytest_homeassistant.common import mock_restore_cache
 
-from .conftest import make_humidifier, make_legacy_device, make_purifier
+from .conftest import make_humidifier, make_legacy_device, make_purifier, make_two_in_one_pro
 
 
 async def _call(hass: HomeAssistant, service: str, entity_id: str, **data: Any) -> None:
@@ -116,3 +116,86 @@ async def test_lights_that_start_off_restore_their_last_brightness(
 
     assert state.state == "off"
     assert state.attributes["last_brightness"] == expected
+
+
+TWO_IN_ONE_PRO_MOOD_LIGHT = "light.unit_mood_light"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("level", "brightness"),
+    [
+        (1, 85),
+        (2, 170),
+        (3, 255),
+    ],
+)
+async def test_two_in_one_pro_mood_light_reads_three_steps(
+    hass: HomeAssistant,
+    setup_blueair: Callable[..., Any],
+    level: int,
+    brightness: int,
+) -> None:
+    """Map 2-in-1 Pro mood-light levels 1/2/3 onto a visible HA brightness."""
+    await setup_blueair(aws=[make_two_in_one_pro(mood_brightness=level)])
+
+    state = hass.states.get(TWO_IN_ONE_PRO_MOOD_LIGHT)
+
+    assert state is not None
+    assert state.state == "on"
+    assert state.attributes[ATTR_BRIGHTNESS] == brightness
+    assert brightness > 0
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_mood_light_off_reads_as_zero(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep a 3-step mood light off when the device reports level 0."""
+    await setup_blueair(aws=[make_two_in_one_pro(mood_brightness=0)])
+
+    state = hass.states.get(TWO_IN_ONE_PRO_MOOD_LIGHT)
+
+    assert state is not None
+    assert state.state == "off"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("brightness", "level"),
+    [
+        (84, 1),
+        (171, 2),
+        (255, 3),
+    ],
+)
+async def test_two_in_one_pro_mood_light_writes_three_steps(
+    hass: HomeAssistant,
+    setup_blueair: Callable[..., Any],
+    brightness: int,
+    level: int,
+) -> None:
+    """Write 33% / 67% / 100% as the 2-in-1 Pro's discrete mood-light steps."""
+    device = make_two_in_one_pro(mood_brightness=1)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO_MOOD_LIGHT, brightness=brightness)
+
+    assert device.mood_brightness == level
+    assert hass.states.get(TWO_IN_ONE_PRO_MOOD_LIGHT).attributes[ATTR_BRIGHTNESS] == round(
+        level / 3 * 255
+    )
+
+
+@pytest.mark.asyncio
+async def test_purifier_mood_light_keeps_the_percentage_scale(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep ceiling the 0-100 mood-light scale used by models other than 3-step lights."""
+    device = make_purifier()
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_TURN_ON, "light.bedroom_mood_light", brightness=171)
+
+    # 171/255 on the (1, 100) scale is ~67.06, which the existing ceil() path stores as 68.
+    assert device.mood_brightness == 68

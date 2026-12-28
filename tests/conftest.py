@@ -189,6 +189,36 @@ def make_humidifier(**overrides: Any) -> RefreshlessDeviceAws:
     )
 
 
+def make_two_in_one_pro(**overrides: Any) -> RefreshlessDeviceAws:
+    """Build an AWS 2-in-1 Pro (hw cmb2in1_ii_n) with humidify sub-modes.
+
+    Args:
+        overrides: Attribute overrides.
+
+    Returns:
+        RefreshlessDeviceAws: The 2-in-1 Pro.
+    """
+    return make_aws_device(
+        **{
+            "uuid": "two-in-one-pro-1",
+            "name": "Unit",
+            "hw": "cmb2in1_ii_n",
+            "type_name": "cmb2in120",
+            "standby": False,
+            "fan_speed": 64,
+            "ap_sub_mode": 1,
+            "main_mode": 5,
+            "hum_sub_mode": 2,
+            "auto_regulated_humidity": 45,
+            "temperature": 21,
+            "humidity": 40,
+            "mood_brightness": 2,
+            "brightness": 50,
+            **overrides,
+        }
+    )
+
+
 def make_combo(**overrides: Any) -> RefreshlessDeviceAws:
     """Build an AWS 2-in-1 purify + humidify combo (DH3i-style).
 

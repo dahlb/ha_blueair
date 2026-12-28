@@ -22,7 +22,7 @@ from custom_components.ha_blueair.climate import (
 from custom_components.ha_blueair.config_flow import ConfigFlowHandler
 from custom_components.ha_blueair.const import DOMAIN
 
-from .conftest import entity_object, make_climate_device
+from .conftest import entity_object, make_climate_device, make_two_in_one_pro
 
 
 def make_coordinator(**overrides: Any) -> SimpleNamespace:
@@ -41,6 +41,8 @@ def make_coordinator(**overrides: Any) -> SimpleNamespace:
         "main_mode": 1,
         "heat_sub_mode": 2,
         "ap_sub_mode": 2,
+        "hum_sub_mode": NotImplemented,
+        "fan_speed": 11,
         "fan_speed_0": 11,
         "heat_fan_speed": 11,
         "cool_fan_speed": 11,
@@ -486,3 +488,38 @@ async def test_climate_polls_to_confirm_heat(hass: Any, setup_blueair: Any) -> N
     assert entity._cancel_heat_check is None
     assert hass.states.get(CLIMATE).state == "fan_only"
     assert _heat_refused_issue(hass) is not None
+
+
+TWO_IN_ONE_PRO_CLIMATE = "climate.unit_climate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "fan"),
+    [
+        ({"main_mode": 5, "hum_sub_mode": 2, "fan_speed": 64}, "auto"),
+        ({"main_mode": 5, "hum_sub_mode": 1, "fan_speed": 11}, "step1"),
+        ({"main_mode": 5, "hum_sub_mode": 3, "fan_speed": 64}, "step3"),
+        ({"main_mode": 5, "hum_sub_mode": 5, "fan_speed": 91}, "step4"),
+        ({"main_mode": 5, "hum_sub_mode": 1, "fan_speed": None, "fan_speed_0": 37}, "step2"),
+        (
+            {"main_mode": 5, "hum_sub_mode": 1, "fan_speed": NotImplemented, "fan_speed_0": 11},
+            "step1",
+        ),
+        ({"main_mode": 0, "ap_sub_mode": 2, "fan_speed": 64, "fan_speed_0": 11}, "auto"),
+        ({"main_mode": 0, "ap_sub_mode": 1, "fan_speed": 64, "fan_speed_0": 37}, "step2"),
+    ],
+)
+async def test_two_in_one_pro_climate_reads_humidify_as_fan_only(
+    hass: Any,
+    setup_blueair: Any,
+    overrides: dict[str, Any],
+    fan: str,
+) -> None:
+    """Show fan-only for 2-in-1 Pro humidify and keep purify-only fan reporting."""
+    await setup_blueair(aws=[make_two_in_one_pro(**overrides)])
+
+    entity = entity_object(hass, TWO_IN_ONE_PRO_CLIMATE)
+
+    assert entity.hvac_mode == HVACMode.FAN_ONLY
+    assert entity.fan_mode == fan

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from asyncio import sleep
 import logging
 from typing import Any
 
@@ -12,7 +13,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import BlueairConfigEntry
-from .const import DOMAIN, MODE_FAN_SPEED
+from .const import DOMAIN, MODE_FAN_SPEED, MODE_SKIN
 from .coordinator import BlueairUpdateCoordinator
 from .coordinator_device_aws import BlueairUpdateCoordinatorDeviceAws
 from .entity import BlueairEntity, async_setup_entry_helper
@@ -21,6 +22,23 @@ _LOGGER = logging.getLogger(__name__)
 
 # Commands go to Blueair's cloud API; send one at a time.
 PARALLEL_UPDATES = 1
+
+# Firmware resets humsubmode to Auto about 1.5 s after entering humidify.
+_HUMIDIFY_SETTLE_SECONDS = 1.5
+_PRO_MIN_HUMIDITY = 30
+_PRO_MAX_HUMIDITY = 80
+_PRO_MAIN_MODE_PURIFY = 0
+_PRO_MAIN_MODE_HUMIDIFY = 5
+_PRO_HUM_SUB_MODE_AUTO = 2
+_PRO_HUMIDIFY_MODES: dict[int, str] = {
+    1: MODE_FAN_SPEED,
+    2: MODE_AUTO,
+    3: MODE_SLEEP,
+    5: MODE_SKIN,
+}
+_PRO_HUMIDIFY_MODE_VALUES: dict[str, int] = {
+    mode: value for value, mode in _PRO_HUMIDIFY_MODES.items()
+}
 
 
 async def async_setup_entry(
@@ -41,14 +59,20 @@ async def async_setup_entry(
 
 
 class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], HumidifierEntity):
-    """Controls a standalone humidifier (master power toggles the device)."""
+    """Controls a standalone humidifier, or humidify modes on a 2-in-1 Pro.
+
+    Standalone humidifiers toggle master power. The 2-in-1 Pro keeps the
+    purifier running: humidify is ``main_mode`` 5, and turning the humidifier
+    off writes purify-only (``main_mode`` 0) instead of standby.
+    """
 
     @classmethod
     def is_implemented(cls, coordinator: BlueairUpdateCoordinator) -> bool:
         """Return whether the coordinator supports this entity."""
-        # Standalone humidifiers only. 2-in-1 combo devices (which expose a
-        # dedicated ``humidifier_mode``) are handled by BlueairAwsComboHumidifier so
-        # that turning humidification off does not power down the purifier.
+        # Standalone humidifiers and the 2-in-1 Pro. DH3i-style combo devices
+        # expose a dedicated ``humidifier_mode`` and are handled by
+        # BlueairAwsComboHumidifier so that turning humidification off does
+        # not power down the purifier.
         return (
             isinstance(coordinator, BlueairUpdateCoordinatorDeviceAws)
             and coordinator.auto_regulated_humidity is not NotImplemented
@@ -59,16 +83,54 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
         """Initialize the humidifier."""
         self._attr_device_class = HumidifierDeviceClass.HUMIDIFIER
         self._attr_supported_features = HumidifierEntityFeature.MODES
-        self._attr_available_modes = [
-            MODE_AUTO,
-            MODE_SLEEP,
-            MODE_FAN_SPEED,
-        ]
+        if self._coordinator_is_two_in_one_pro(coordinator):
+            self._attr_min_humidity = _PRO_MIN_HUMIDITY
+            self._attr_max_humidity = _PRO_MAX_HUMIDITY
+            self._attr_available_modes = [
+                MODE_FAN_SPEED,
+                MODE_AUTO,
+                MODE_SLEEP,
+                MODE_SKIN,
+            ]
+        else:
+            self._attr_available_modes = [
+                MODE_AUTO,
+                MODE_SLEEP,
+                MODE_FAN_SPEED,
+            ]
         super().__init__("Humidifier", coordinator, "humidifier")
+
+    @staticmethod
+    def _coordinator_is_two_in_one_pro(coordinator: BlueairUpdateCoordinatorDeviceAws) -> bool:
+        """Return whether this coordinator is a 2-in-1 Pro humidifier.
+
+        Args:
+            coordinator: AWS device coordinator.
+
+        Returns:
+            bool: True when the device reports ``hum_sub_mode`` and has no
+            independent combo ``humidifier_mode``.
+        """
+        return (
+            coordinator.hum_sub_mode is not NotImplemented
+            and coordinator.humidifier_mode is NotImplemented
+        )
+
+    @property
+    def _is_two_in_one_pro(self) -> bool:
+        """Return whether this entity is controlling a 2-in-1 Pro."""
+        return self._coordinator_is_two_in_one_pro(self.coordinator)
 
     @property
     def mode(self) -> str | None:
         """Return the current mode."""
+        if self._is_two_in_one_pro:
+            if not self.is_on:
+                return None
+            hum_sub_mode = self.coordinator.hum_sub_mode
+            if hum_sub_mode in (None, NotImplemented):
+                return None
+            return _PRO_HUMIDIFY_MODES.get(int(hum_sub_mode))
         if self.coordinator.night_mode is True:
             return MODE_SLEEP
         if self.coordinator.fan_auto_mode is True:
@@ -80,6 +142,8 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
     @property
     def is_on(self) -> bool | None:
         """Return whether the device is on."""
+        if self._is_two_in_one_pro:
+            return self.coordinator.is_on is True and self.coordinator.main_mode == 5
         return self.coordinator.is_on
 
     @property
@@ -92,8 +156,29 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
         """Return the current humidity."""
         return self.coordinator.humidity
 
+    async def _async_power_on_if_off(self) -> None:
+        """Power the device on when it is in standby."""
+        if self.coordinator.is_on is False:
+            await self.coordinator.set_running(True)
+
+    async def _async_enter_humidify(self, *, settle: bool) -> None:
+        """Power on if needed and switch the 2-in-1 Pro into humidify.
+
+        Args:
+            settle: Wait for firmware to finish resetting ``humsubmode``
+                after entering humidify from another main mode.
+        """
+        await self._async_power_on_if_off()
+        if self.coordinator.main_mode != _PRO_MAIN_MODE_HUMIDIFY:
+            await self.coordinator.set_main_mode(_PRO_MAIN_MODE_HUMIDIFY)
+            if settle:
+                await sleep(_HUMIDIFY_SETTLE_SECONDS)
+
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
+        if self._is_two_in_one_pro:
+            await self.coordinator.set_main_mode(_PRO_MAIN_MODE_PURIFY)
+            return
         await self.coordinator.set_running(False)
 
     async def async_turn_on(
@@ -103,10 +188,24 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
         **kwargs: Any,
     ) -> None:
         """Turn the entity on."""
+        if self._is_two_in_one_pro:
+            await self._async_enter_humidify(settle=False)
+            return
         await self.coordinator.set_running(True)
 
     async def async_set_mode(self, mode: str) -> None:
         """Set the mode."""
+        if self._is_two_in_one_pro:
+            value = _PRO_HUMIDIFY_MODE_VALUES.get(mode)
+            if value is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="invalid_mode",
+                    translation_placeholders={"mode": mode},
+                )
+            await self._async_enter_humidify(settle=True)
+            await self.coordinator.set_hum_sub_mode(value)
+            return
         if mode == MODE_AUTO:
             # This mode doesn't apply when off
             await self.coordinator.set_night_mode(False)
@@ -135,6 +234,13 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
         Sets Humidifier to 'On' to comply with hass requirements, and sets mode to
         Auto since this is the only mode in which the target humidity is used.
         """
+        if self._is_two_in_one_pro:
+            clamped = max(_PRO_MIN_HUMIDITY, min(_PRO_MAX_HUMIDITY, int(humidity)))
+            await self.coordinator.set_auto_regulated_humidity(clamped)
+            await self._async_enter_humidify(settle=True)
+            if self.coordinator.hum_sub_mode != _PRO_HUM_SUB_MODE_AUTO:
+                await self.coordinator.set_hum_sub_mode(_PRO_HUM_SUB_MODE_AUTO)
+            return
         await self.coordinator.set_auto_regulated_humidity(humidity)
         await self.coordinator.set_fan_auto_mode(True)
         await self.async_turn_on()
