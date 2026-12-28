@@ -645,7 +645,13 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
         preset_mode: str | None = None,
         **kwargs: Any,
     ) -> None:
-        """Turn the entity on."""
+        """Turn the entity on.
+
+        A preset or percentage is applied when given. A plain turn on from
+        standby resumes the device's last mode, including Night (issue #390).
+        A plain turn on of a running fan in Night leaves Night, which is how
+        HomeKit Bridge turns the Night switch off (issue #508).
+        """
         was_off = await self._async_power_on_if_off()
         if preset_mode is not None:
             await self.async_set_preset_mode(preset_mode=preset_mode)
@@ -662,9 +668,15 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
             # HA reboots. Thus we set the default turn_on fan speed to 50%
             # to make sure the fan actually spins at all.
             await self.async_set_percentage(percentage=DEFAULT_FAN_SPEED_PERCENTAGE)
+        elif not was_off and self.is_on is True and self.preset_mode == MODE_NIGHT:
+            # HomeKit Bridge turns the Night preset switch off with a
+            # plain fan.turn_on (no preset, no percentage). Leaving a
+            # running fan in Night would keep Night stuck on (issue #508).
+            await self._presets.leave_presets(self.coordinator)
         # Otherwise a plain turn on resumes whatever the device was doing
-        # (auto, night, its last speed) instead of forcing 50%, and
-        # leaves an already-running fan alone (issue #390).
+        # (auto, night from standby, its last speed) instead of forcing
+        # 50%, and leaves an already-running fan in auto or manual alone
+        # (issue #390).
 
     @property
     def speed_count(self) -> int:
