@@ -23,8 +23,10 @@ _LOGGER = logging.getLogger(__name__)
 # Commands go to Blueair's cloud API; send one at a time.
 PARALLEL_UPDATES = 1
 
-# Firmware resets humsubmode to Auto about 1.5 s after entering humidify.
-_HUMIDIFY_SETTLE_SECONDS = 1.5
+# Firmware resets humsubmode to Auto after entering humidify. The owner's
+# bug report measured that reset at about 1.5-1.7 s, so wait 2.0 s before
+# writing the intended humidify sub-mode.
+_HUMIDIFY_SETTLE_SECONDS = 2.0
 _PRO_MIN_HUMIDITY = 30
 _PRO_MAX_HUMIDITY = 80
 _PRO_MAIN_MODE_PURIFY = 0

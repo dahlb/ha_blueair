@@ -267,7 +267,7 @@ async def test_two_in_one_pro_turn_on_enters_humidify(
         await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
 
     if entering:
-        mocked_sleep.assert_awaited_once_with(1.5)
+        mocked_sleep.assert_awaited_once_with(2.0)
     else:
         mocked_sleep.assert_not_awaited()
     assert device.standby is False
@@ -306,7 +306,7 @@ async def test_two_in_one_pro_turn_on_carries_over_purify_fan_mode(
     ) as mocked_sleep:
         await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
 
-    mocked_sleep.assert_awaited_once_with(1.5)
+    mocked_sleep.assert_awaited_once_with(2.0)
     assert device.main_mode == 5
     assert device.hum_sub_mode == hum_sub_mode
     assert device.fan_speed == fan_speed
@@ -361,7 +361,7 @@ async def test_two_in_one_pro_set_mode_from_purify_waits_for_firmware(
     ) as mocked_sleep:
         await _call(hass, SERVICE_SET_MODE, TWO_IN_ONE_PRO, mode=mode)
 
-    mocked_sleep.assert_awaited_once_with(1.5)
+    mocked_sleep.assert_awaited_once_with(2.0)
     assert device.standby is False
     assert device.main_mode == 5
     assert device.hum_sub_mode == hum_sub_mode
@@ -434,7 +434,7 @@ async def test_two_in_one_pro_set_humidity_clamps_and_selects_auto(
     ) as mocked_sleep:
         await entity_object(hass, TWO_IN_ONE_PRO).async_set_humidity(requested)
 
-    mocked_sleep.assert_awaited_once_with(1.5)
+    mocked_sleep.assert_awaited_once_with(2.0)
     assert device.auto_regulated_humidity == clamped
     assert device.standby is False
     assert device.main_mode == 5
