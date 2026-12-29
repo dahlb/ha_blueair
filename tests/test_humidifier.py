@@ -259,12 +259,81 @@ async def test_two_in_one_pro_turn_on_enters_humidify(
     """Power the 2-in-1 Pro on if needed and enter humidify without stopping the fan."""
     device = make_two_in_one_pro(**overrides)
     await setup_blueair(aws=[device])
+    entering = overrides.get("main_mode", 5) != 5
 
-    await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
+    with patch(
+        "custom_components.ha_blueair.humidifier.sleep", new_callable=AsyncMock
+    ) as mocked_sleep:
+        await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
 
+    if entering:
+        mocked_sleep.assert_awaited_once_with(1.5)
+    else:
+        mocked_sleep.assert_not_awaited()
     assert device.standby is False
     assert device.main_mode == 5
     assert hass.states.get(TWO_IN_ONE_PRO).state == "on"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ap_sub_mode", "fan_speed", "hum_sub_mode", "writes_speed"),
+    [
+        (1, 37, 1, True),
+        (2, 64, 2, False),
+        (3, 64, 3, False),
+    ],
+)
+async def test_two_in_one_pro_turn_on_carries_over_purify_fan_mode(
+    hass: HomeAssistant,
+    setup_blueair: Callable[..., Any],
+    ap_sub_mode: int,
+    fan_speed: int,
+    hum_sub_mode: int,
+    writes_speed: bool,
+) -> None:
+    """Keep the purify fan mode when humidify is turned on."""
+    device = make_two_in_one_pro(
+        main_mode=0,
+        ap_sub_mode=ap_sub_mode,
+        fan_speed=fan_speed,
+        hum_sub_mode=2,
+    )
+    await setup_blueair(aws=[device])
+
+    with patch(
+        "custom_components.ha_blueair.humidifier.sleep", new_callable=AsyncMock
+    ) as mocked_sleep:
+        await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
+
+    mocked_sleep.assert_awaited_once_with(1.5)
+    assert device.main_mode == 5
+    assert device.hum_sub_mode == hum_sub_mode
+    assert device.fan_speed == fan_speed
+    write_keys = [write[1] for write in device.api.writes]
+    assert "humsubmode" in write_keys
+    if writes_speed:
+        assert write_keys[-2:] == ["humsubmode", "fanspeed"]
+    else:
+        assert "fanspeed" not in write_keys
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_turn_on_keeps_humidify_fan_mode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Leave the humidify fan mode alone when humidify is already on."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=1, ap_sub_mode=2, fan_speed=37)
+    await setup_blueair(aws=[device])
+
+    with patch(
+        "custom_components.ha_blueair.humidifier.sleep", new_callable=AsyncMock
+    ) as mocked_sleep:
+        await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
+
+    mocked_sleep.assert_not_awaited()
+    assert device.hum_sub_mode == 1
+    assert device.api.writes == []
 
 
 @pytest.mark.asyncio

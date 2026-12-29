@@ -29,12 +29,23 @@ _PRO_MIN_HUMIDITY = 30
 _PRO_MAX_HUMIDITY = 80
 _PRO_MAIN_MODE_PURIFY = 0
 _PRO_MAIN_MODE_HUMIDIFY = 5
+_PRO_HUM_SUB_MODE_FAN = 1
 _PRO_HUM_SUB_MODE_AUTO = 2
+_PRO_HUM_SUB_MODE_NIGHT = 3
+_PRO_AP_SUB_MODE_MANUAL = 1
+_PRO_AP_SUB_MODE_AUTO = 2
+_PRO_AP_SUB_MODE_NIGHT = 3
 _PRO_HUMIDIFY_MODES: dict[int, str] = {
     1: MODE_FAN_SPEED,
     2: MODE_AUTO,
     3: MODE_SLEEP,
     5: MODE_SKIN,
+}
+# Purify apsubmode values that map onto the matching humidify sub-mode.
+_PRO_PURIFY_TO_HUMIDIFY_FAN: dict[int, int] = {
+    _PRO_AP_SUB_MODE_MANUAL: _PRO_HUM_SUB_MODE_FAN,
+    _PRO_AP_SUB_MODE_AUTO: _PRO_HUM_SUB_MODE_AUTO,
+    _PRO_AP_SUB_MODE_NIGHT: _PRO_HUM_SUB_MODE_NIGHT,
 }
 _PRO_HUMIDIFY_MODE_VALUES: dict[str, int] = {
     mode: value for value, mode in _PRO_HUMIDIFY_MODES.items()
@@ -161,6 +172,34 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
         if self.coordinator.is_on is False:
             await self.coordinator.set_running(True)
 
+    def _purify_fan_carryover(self) -> tuple[int, int | None] | None:
+        """Return the humidify fan mode that matches the current purify fan mode.
+
+        Returns:
+            tuple[int, int | None] | None: Humidify sub-mode and, for manual
+            fan, the speed to restore. None when the purify mode cannot be
+            carried over.
+        """
+        ap_sub_mode = self.coordinator.ap_sub_mode
+        if ap_sub_mode in (None, NotImplemented):
+            return None
+        try:
+            purify_mode = int(ap_sub_mode)
+        except TypeError, ValueError:
+            return None
+        hum_sub_mode = _PRO_PURIFY_TO_HUMIDIFY_FAN.get(purify_mode)
+        if hum_sub_mode is None:
+            return None
+        if hum_sub_mode != _PRO_HUM_SUB_MODE_FAN:
+            return hum_sub_mode, None
+        fan_speed = self.coordinator.fan_speed
+        if fan_speed in (None, NotImplemented):
+            return hum_sub_mode, None
+        try:
+            return hum_sub_mode, int(fan_speed)
+        except TypeError, ValueError:
+            return hum_sub_mode, None
+
     async def _async_enter_humidify(self, *, settle: bool) -> None:
         """Power on if needed and switch the 2-in-1 Pro into humidify.
 
@@ -189,7 +228,16 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
     ) -> None:
         """Turn the entity on."""
         if self._is_two_in_one_pro:
-            await self._async_enter_humidify(settle=False)
+            entering = self.coordinator.main_mode != _PRO_MAIN_MODE_HUMIDIFY
+            carried = self._purify_fan_carryover() if entering else None
+            # Firmware resets humsubmode to Auto after entering humidify, so
+            # wait that out before restoring the purify fan mode.
+            await self._async_enter_humidify(settle=entering)
+            if carried is not None:
+                hum_sub_mode, fan_speed = carried
+                await self.coordinator.set_hum_sub_mode(hum_sub_mode)
+                if fan_speed is not None:
+                    await self.coordinator.set_fan_speed(fan_speed)
             return
         await self.coordinator.set_running(True)
 
