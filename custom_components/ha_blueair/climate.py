@@ -467,6 +467,12 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
         if not self.coordinator.is_on:
             await self.coordinator.set_running(True)
 
+        # main_mode 5 reads as fan_only on a humidify-capable 2-in-1. Re-selecting
+        # fan_only must keep humidify instead of writing purify-only (main_mode 0).
+        # T10i / T20i have no hum_sub_mode, so they still take the purify write.
+        if hvac_mode == HVACMode.FAN_ONLY and self._in_humidify_main_mode():
+            return
+
         await self.coordinator.set_main_mode(mode)
 
         if hvac_mode == HVACMode.HEAT:
@@ -511,9 +517,24 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             await self.coordinator.set_cool_fan_speed(speed)
             return
 
+    def _in_humidify_main_mode(self) -> bool:
+        """Return whether a humidify-capable 2-in-1 is currently in main mode 5.
+
+        Returns:
+            bool: True when the device reports ``hum_sub_mode`` and ``main_mode`` 5.
+        """
+        return (
+            self.coordinator.hum_sub_mode is not NotImplemented
+            and _safe_int(self.coordinator.main_mode) == 5
+        )
+
     def _humidify_fan_only(self) -> bool:
-        """Return whether fan-only is currently the 2-in-1 Pro humidify mode."""
-        return self.hvac_mode == HVACMode.FAN_ONLY and _safe_int(self.coordinator.main_mode) == 5
+        """Return whether fan-only is currently the 2-in-1 Pro humidify mode.
+
+        Returns:
+            bool: True when HVAC fan-only is showing humidify ``main_mode`` 5.
+        """
+        return self.hvac_mode == HVACMode.FAN_ONLY and self._in_humidify_main_mode()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set the fan mode."""
