@@ -596,6 +596,70 @@ async def test_two_in_one_pro_climate_purify_fan_mode_still_writes_apsubmode(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "expected_writes", "expected"),
+    [
+        (
+            {
+                "main_mode": 5,
+                "hum_sub_mode": 1,
+                "fan_speed": 37,
+                "fan_speed_0": 11,
+                "ap_sub_mode": 2,
+            },
+            ["mainmode", "apsubmode", "fsp0"],
+            {"main_mode": 0, "ap_sub_mode": 1, "fan_speed_0": 37},
+        ),
+        (
+            {
+                "main_mode": 5,
+                "hum_sub_mode": 2,
+                "fan_speed": 64,
+                "fan_speed_0": 11,
+                "ap_sub_mode": 1,
+            },
+            ["mainmode", "apsubmode"],
+            {"main_mode": 0, "ap_sub_mode": 2},
+        ),
+        (
+            {
+                "standby": True,
+                "main_mode": 5,
+                "hum_sub_mode": 2,
+                "fan_speed": 64,
+                "fan_speed_0": 11,
+                "ap_sub_mode": 1,
+            },
+            ["standby", "mainmode", "apsubmode"],
+            {"main_mode": 0, "ap_sub_mode": 2},
+        ),
+    ],
+)
+async def test_two_in_one_pro_climate_fan_only_writes_purify_mode(
+    hass: Any,
+    setup_blueair: Any,
+    overrides: dict[str, Any],
+    expected_writes: list[str],
+    expected: dict[str, Any],
+) -> None:
+    """Turn humidify off with fan_only and write the matching purify fan settings."""
+    device = make_two_in_one_pro(**overrides)
+    await setup_blueair(aws=[device])
+
+    await hass.services.async_call(
+        "climate",
+        "set_hvac_mode",
+        {"entity_id": TWO_IN_ONE_PRO_CLIMATE, "hvac_mode": "fan_only"},
+        blocking=True,
+    )
+
+    assert device.standby is False
+    for attribute, value in expected.items():
+        assert getattr(device, attribute) == value
+    assert [write[1] for write in device.api.writes] == expected_writes
+
+
+@pytest.mark.asyncio
 async def test_t10i_climate_ignores_main_mode_5_without_hum_sub_mode(
     hass: Any, setup_blueair: Any
 ) -> None:

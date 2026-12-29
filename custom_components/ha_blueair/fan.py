@@ -25,6 +25,7 @@ from .const import (
     HUM_SUB_MODE_NIGHT,
     MAIN_MODE_HUMIDIFY,
     MODE_AUTO,
+    MODE_ECO,
     MODE_MANUAL_FAN,
     MODE_NIGHT,
 )
@@ -592,6 +593,18 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
     def is_on(self) -> bool | None:
         """Return whether the device is on."""
         return _is_on(self.coordinator)
+
+    @property
+    def preset_modes(self) -> list[str] | None:
+        """Return the fan presets, leaving Eco out while a 2-in-1 Pro humidifies.
+
+        Returns:
+            list[str] | None: The presets the fan currently offers.
+        """
+        modes = self._attr_preset_modes
+        if modes is None or not self._humidifying():
+            return modes
+        return [mode for mode in modes if mode != MODE_ECO]
 
     def _humidifying(self) -> bool:
         """Return whether this fan is a 2-in-1 Pro currently in humidify.

@@ -297,7 +297,7 @@ async def test_two_in_one_pro_turn_on_carries_over_purify_fan_mode(
         main_mode=0,
         ap_sub_mode=ap_sub_mode,
         fan_speed=fan_speed,
-        hum_sub_mode=2,
+        hum_sub_mode=1 if hum_sub_mode != 1 else 2,
     )
     await setup_blueair(aws=[device])
 
@@ -318,7 +318,6 @@ async def test_two_in_one_pro_turn_on_carries_over_purify_fan_mode(
         assert "fanspeed" not in write_keys
 
 
-@pytest.mark.asyncio
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "overrides",
