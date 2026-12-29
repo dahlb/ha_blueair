@@ -530,6 +530,50 @@ async def test_aws_fan_turns_on_into_night_mode(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("standby", "night_mode", "fan_auto_mode", "data", "expected_night", "expected_auto"),
+    [
+        # HomeKit Night-off is a plain turn_on on a running fan (#508).
+        (False, True, False, {}, False, False),
+        # Turning on from standby with no preset still resumes Night (#390).
+        (True, True, False, {}, True, False),
+        # A running fan in Auto stays in Auto.
+        (False, False, True, {}, False, True),
+        # An explicit night preset still enters Night.
+        (False, False, False, {ATTR_PRESET_MODE: "night"}, True, False),
+    ],
+)
+async def test_aws_fan_plain_turn_on_leaves_night_only_when_already_running(
+    hass: HomeAssistant,
+    setup_blueair: Callable[..., Any],
+    standby: bool,
+    night_mode: bool,
+    fan_auto_mode: bool,
+    data: dict[str, Any],
+    expected_night: bool,
+    expected_auto: bool,
+) -> None:
+    """Leave Night on a running fan's plain turn_on, and keep the other turn_on paths."""
+    device = make_purifier(standby=standby, night_mode=night_mode, fan_auto_mode=fan_auto_mode)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_TURN_ON, PURIFIER, **data)
+
+    assert device.standby is False
+    assert device.night_mode is expected_night
+    assert device.fan_auto_mode is expected_auto
+    state = hass.states.get(PURIFIER)
+    assert state is not None
+    assert state.state == "on"
+    if expected_night:
+        assert state.attributes[ATTR_PRESET_MODE] == "night"
+    elif expected_auto:
+        assert state.attributes[ATTR_PRESET_MODE] == "auto"
+    else:
+        assert state.attributes[ATTR_PRESET_MODE] is None
+
+
+@pytest.mark.asyncio
 async def test_aws_fan_before_the_device_reports_power_and_speed(
     hass: HomeAssistant, setup_blueair: Callable[..., Any]
 ) -> None:
