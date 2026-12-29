@@ -226,39 +226,19 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
         """Return the water level."""
         return self.blueair_api_device.water_level
 
-    def _library_reports_percent_mood_brightness(self) -> bool:
-        """Return whether blueair_api already reports mood brightness as 0-100.
-
-        Releases after 2.2.4 convert 3-step hardware onto that scale. Until
-        such a release is pinned, keep a local fallback for raw 1/2/3 steps.
-        """
-        return hasattr(self.blueair_api_device, "_public_mood_brightness")
-
     @property
     def mood_brightness_scale(self) -> tuple[int, int]:
         """Return the mood light brightness scale."""
-        if (
-            self.blueair_api_device.mood_brightness_max == 3
-            and self._library_reports_percent_mood_brightness()
-        ):
-            return (1, 100)
         return (1, self.blueair_api_device.mood_brightness_max)
 
     @property
     def mood_brightness(self) -> Capability[int]:
         """Return the mood brightness."""
-        raw = self.blueair_api_device.mood_brightness
-        if raw in (None, NotImplemented):
-            return raw
-        # blueair-api 2.2.4 still reports raw 1/2/3 for 3-step lights.
-        if (
-            self.blueair_api_device.mood_brightness_max == 3
-            and not self._library_reports_percent_mood_brightness()
-        ):
-            if raw <= 0:
-                return 0
-            return round(min(raw, 3) / 3 * 255)
-        return value_to_brightness(self.mood_brightness_scale, raw)
+        if self.blueair_api_device.mood_brightness not in (None, NotImplemented):
+            return value_to_brightness(
+                self.mood_brightness_scale, self.blueair_api_device.mood_brightness
+            )
+        return self.blueair_api_device.mood_brightness
 
     @property
     def mood_brightness_is_on(self) -> bool:
@@ -392,16 +372,9 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
 
     async def set_mood_brightness(self, mood_brightness: int) -> None:
         """Set the mood brightness."""
-        if (
-            self.blueair_api_device.mood_brightness_max == 3
-            and not self._library_reports_percent_mood_brightness()
-        ):
-            # blueair-api 2.2.4 expects raw Warm / Medium / Bright steps.
-            desired_brightness_in_range = min(3, max(1, round(mood_brightness / 255 * 3)))
-        else:
-            desired_brightness_in_range = ceil(
-                brightness_to_value(self.mood_brightness_scale, mood_brightness)
-            )
+        desired_brightness_in_range = ceil(
+            brightness_to_value(self.mood_brightness_scale, mood_brightness)
+        )
 
         await self._async_device_command(
             self.blueair_api_device.set_mood_brightness(desired_brightness_in_range)
