@@ -441,6 +441,54 @@ async def test_two_in_one_pro_fan_off_still_uses_standby(
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_night_and_manual_write_humsubmode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Write humidify Night and Manual through humsubmode."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=2, ap_sub_mode=2)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="night")
+    assert device.hum_sub_mode == 3
+    assert device.ap_sub_mode == 2
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="manual_fan")
+    assert device.hum_sub_mode == 1
+    assert device.ap_sub_mode == 2
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_turn_on_leaves_night(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Leave humidify Night on a plain turn_on of an already-running fan."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=3, ap_sub_mode=3)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO_FAN)
+
+    assert device.hum_sub_mode == 1
+    assert device.ap_sub_mode == 3
+    assert [write[1] for write in device.api.writes] == ["humsubmode"]
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_ignores_eco_preset(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Leave humidify fan mode unchanged when Eco is requested."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=2, ap_sub_mode=2)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="eco")
+
+    assert device.hum_sub_mode == 2
+    assert device.ap_sub_mode == 2
+    assert device.api.writes == []
+
+
+@pytest.mark.asyncio
 async def test_two_in_one_pro_fan_purify_still_writes_apsubmode(
     hass: HomeAssistant, setup_blueair: Callable[..., Any]
 ) -> None:

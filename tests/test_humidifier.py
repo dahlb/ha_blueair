@@ -319,6 +319,54 @@ async def test_two_in_one_pro_turn_on_carries_over_purify_fan_mode(
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"ap_sub_mode": None},
+        {"ap_sub_mode": "manual"},
+        {"ap_sub_mode": 1, "fan_speed": None},
+        {"ap_sub_mode": 1, "fan_speed": "fast"},
+    ],
+)
+async def test_two_in_one_pro_turn_on_carryover_tolerates_unreadable_fan_state(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any], overrides: dict[str, Any]
+) -> None:
+    """Enter humidify when the purify fan mode or speed cannot be read cleanly."""
+    device = make_two_in_one_pro(main_mode=0, hum_sub_mode=2, **overrides)
+    await setup_blueair(aws=[device])
+
+    with patch("custom_components.ha_blueair.humidifier.sleep", new_callable=AsyncMock):
+        await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
+
+    assert device.main_mode == 5
+    if overrides.get("ap_sub_mode") == 1:
+        assert device.hum_sub_mode == 1
+        assert "fanspeed" not in [write[1] for write in device.api.writes]
+    else:
+        assert "humsubmode" not in [write[1] for write in device.api.writes]
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_turn_on_skips_unknown_purify_fan_mode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Enter humidify without a fan-mode write when purify apsubmode cannot be carried over."""
+    device = make_two_in_one_pro(main_mode=0, ap_sub_mode=4, hum_sub_mode=2, fan_speed=64)
+    await setup_blueair(aws=[device])
+
+    with patch(
+        "custom_components.ha_blueair.humidifier.sleep", new_callable=AsyncMock
+    ) as mocked_sleep:
+        await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO)
+
+    mocked_sleep.assert_awaited_once_with(2.0)
+    assert device.main_mode == 5
+    assert "humsubmode" not in [write[1] for write in device.api.writes]
+    assert "fanspeed" not in [write[1] for write in device.api.writes]
+
+
+@pytest.mark.asyncio
 async def test_two_in_one_pro_turn_on_keeps_humidify_fan_mode(
     hass: HomeAssistant, setup_blueair: Callable[..., Any]
 ) -> None:
