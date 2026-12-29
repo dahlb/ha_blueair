@@ -13,7 +13,20 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import BlueairConfigEntry
-from .const import DOMAIN, MODE_FAN_SPEED, MODE_SKIN
+from .const import (
+    AP_SUB_MODE_AUTO,
+    AP_SUB_MODE_MANUAL,
+    AP_SUB_MODE_NIGHT,
+    DOMAIN,
+    HUM_SUB_MODE_AUTO,
+    HUM_SUB_MODE_FAN,
+    HUM_SUB_MODE_NIGHT,
+    HUM_SUB_MODE_SKIN,
+    MAIN_MODE_HUMIDIFY,
+    MAIN_MODE_PURIFY,
+    MODE_FAN_SPEED,
+    MODE_SKIN,
+)
 from .coordinator import BlueairUpdateCoordinator
 from .coordinator_device_aws import BlueairUpdateCoordinatorDeviceAws
 from .entity import BlueairEntity, async_setup_entry_helper
@@ -29,25 +42,17 @@ PARALLEL_UPDATES = 1
 _HUMIDIFY_SETTLE_SECONDS = 2.0
 _PRO_MIN_HUMIDITY = 30
 _PRO_MAX_HUMIDITY = 80
-_PRO_MAIN_MODE_PURIFY = 0
-_PRO_MAIN_MODE_HUMIDIFY = 5
-_PRO_HUM_SUB_MODE_FAN = 1
-_PRO_HUM_SUB_MODE_AUTO = 2
-_PRO_HUM_SUB_MODE_NIGHT = 3
-_PRO_AP_SUB_MODE_MANUAL = 1
-_PRO_AP_SUB_MODE_AUTO = 2
-_PRO_AP_SUB_MODE_NIGHT = 3
 _PRO_HUMIDIFY_MODES: dict[int, str] = {
-    1: MODE_FAN_SPEED,
-    2: MODE_AUTO,
-    3: MODE_SLEEP,
-    5: MODE_SKIN,
+    HUM_SUB_MODE_FAN: MODE_FAN_SPEED,
+    HUM_SUB_MODE_AUTO: MODE_AUTO,
+    HUM_SUB_MODE_NIGHT: MODE_SLEEP,
+    HUM_SUB_MODE_SKIN: MODE_SKIN,
 }
 # Purify apsubmode values that map onto the matching humidify sub-mode.
 _PRO_PURIFY_TO_HUMIDIFY_FAN: dict[int, int] = {
-    _PRO_AP_SUB_MODE_MANUAL: _PRO_HUM_SUB_MODE_FAN,
-    _PRO_AP_SUB_MODE_AUTO: _PRO_HUM_SUB_MODE_AUTO,
-    _PRO_AP_SUB_MODE_NIGHT: _PRO_HUM_SUB_MODE_NIGHT,
+    AP_SUB_MODE_MANUAL: HUM_SUB_MODE_FAN,
+    AP_SUB_MODE_AUTO: HUM_SUB_MODE_AUTO,
+    AP_SUB_MODE_NIGHT: HUM_SUB_MODE_NIGHT,
 }
 _PRO_HUMIDIFY_MODE_VALUES: dict[str, int] = {
     mode: value for value, mode in _PRO_HUMIDIFY_MODES.items()
@@ -156,7 +161,9 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
     def is_on(self) -> bool | None:
         """Return whether the device is on."""
         if self._is_two_in_one_pro:
-            return self.coordinator.is_on is True and self.coordinator.main_mode == 5
+            return (
+                self.coordinator.is_on is True and self.coordinator.main_mode == MAIN_MODE_HUMIDIFY
+            )
         return self.coordinator.is_on
 
     @property
@@ -192,7 +199,7 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
         hum_sub_mode = _PRO_PURIFY_TO_HUMIDIFY_FAN.get(purify_mode)
         if hum_sub_mode is None:
             return None
-        if hum_sub_mode != _PRO_HUM_SUB_MODE_FAN:
+        if hum_sub_mode != HUM_SUB_MODE_FAN:
             return hum_sub_mode, None
         fan_speed = self.coordinator.fan_speed
         if fan_speed in (None, NotImplemented):
@@ -210,15 +217,15 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
                 after entering humidify from another main mode.
         """
         await self._async_power_on_if_off()
-        if self.coordinator.main_mode != _PRO_MAIN_MODE_HUMIDIFY:
-            await self.coordinator.set_main_mode(_PRO_MAIN_MODE_HUMIDIFY)
+        if self.coordinator.main_mode != MAIN_MODE_HUMIDIFY:
+            await self.coordinator.set_main_mode(MAIN_MODE_HUMIDIFY)
             if settle:
                 await sleep(_HUMIDIFY_SETTLE_SECONDS)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         if self._is_two_in_one_pro:
-            await self.coordinator.set_main_mode(_PRO_MAIN_MODE_PURIFY)
+            await self.coordinator.set_main_mode(MAIN_MODE_PURIFY)
             return
         await self.coordinator.set_running(False)
 
@@ -230,7 +237,7 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
     ) -> None:
         """Turn the entity on."""
         if self._is_two_in_one_pro:
-            entering = self.coordinator.main_mode != _PRO_MAIN_MODE_HUMIDIFY
+            entering = self.coordinator.main_mode != MAIN_MODE_HUMIDIFY
             carried = self._purify_fan_carryover() if entering else None
             # Firmware resets humsubmode to Auto after entering humidify, so
             # wait that out before restoring the purify fan mode.
@@ -288,8 +295,8 @@ class BlueairAwsHumidifier(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Hum
             clamped = max(_PRO_MIN_HUMIDITY, min(_PRO_MAX_HUMIDITY, int(humidity)))
             await self.coordinator.set_auto_regulated_humidity(clamped)
             await self._async_enter_humidify(settle=True)
-            if self.coordinator.hum_sub_mode != _PRO_HUM_SUB_MODE_AUTO:
-                await self.coordinator.set_hum_sub_mode(_PRO_HUM_SUB_MODE_AUTO)
+            if self.coordinator.hum_sub_mode != HUM_SUB_MODE_AUTO:
+                await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_AUTO)
             return
         await self.coordinator.set_auto_regulated_humidity(humidity)
         await self.coordinator.set_fan_auto_mode(True)

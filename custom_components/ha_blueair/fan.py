@@ -20,6 +20,10 @@ from .const import (
     CONF_NIGHT_PRESET,
     DEFAULT_FAN_SPEED_PERCENTAGE,
     DEFAULT_NIGHT_PRESET,
+    HUM_SUB_MODE_AUTO,
+    HUM_SUB_MODE_FAN,
+    HUM_SUB_MODE_NIGHT,
+    MAIN_MODE_HUMIDIFY,
     MODE_AUTO,
     MODE_MANUAL_FAN,
     MODE_NIGHT,
@@ -597,7 +601,8 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
             ``main_mode`` 5.
         """
         return (
-            self.coordinator.hum_sub_mode is not NotImplemented and self.coordinator.main_mode == 5
+            self.coordinator.hum_sub_mode is not NotImplemented
+            and self.coordinator.main_mode == MAIN_MODE_HUMIDIFY
         )
 
     def _humidify_preset_mode(self) -> str | None:
@@ -608,11 +613,11 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
             when the humidify sub-mode is unknown or has no fan preset.
         """
         hum_sub_mode = _as_int(self.coordinator.hum_sub_mode)
-        if hum_sub_mode == 2:
+        if hum_sub_mode == HUM_SUB_MODE_AUTO:
             return MODE_AUTO
-        if hum_sub_mode == 3:
+        if hum_sub_mode == HUM_SUB_MODE_NIGHT:
             return MODE_NIGHT
-        if hum_sub_mode == 1:
+        if hum_sub_mode == HUM_SUB_MODE_FAN:
             return MODE_MANUAL_FAN
         return None
 
@@ -626,8 +631,8 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
 
     async def _async_leave_humidify_presets(self) -> None:
         """Switch humidify to manual fan so a speed write is honored."""
-        if _as_int(self.coordinator.hum_sub_mode) != 1:
-            await self.coordinator.set_hum_sub_mode(1)
+        if _as_int(self.coordinator.hum_sub_mode) != HUM_SUB_MODE_FAN:
+            await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_FAN)
 
     @property
     def percentage(self) -> int | None:
@@ -682,11 +687,11 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
         await self._async_power_on_if_off()
         if self._humidifying():
             if preset_mode == MODE_AUTO:
-                await self.coordinator.set_hum_sub_mode(2)
+                await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_AUTO)
             elif preset_mode == MODE_NIGHT:
-                await self.coordinator.set_hum_sub_mode(3)
+                await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_NIGHT)
             elif preset_mode == MODE_MANUAL_FAN:
-                await self.coordinator.set_hum_sub_mode(1)
+                await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_FAN)
             else:
                 _LOGGER.debug(
                     "BlueairAwsFan(%s): ignoring humidify preset_mode=%r",
