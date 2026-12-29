@@ -593,3 +593,19 @@ async def test_two_in_one_pro_climate_purify_fan_mode_still_writes_apsubmode(
         assert getattr(device, attribute) == value
     assert device.hum_sub_mode == 1
     assert device.main_mode == 0
+
+
+@pytest.mark.asyncio
+async def test_t10i_climate_ignores_main_mode_5_without_hum_sub_mode(
+    hass: Any, setup_blueair: Any
+) -> None:
+    """Keep T10i climate reads unchanged if the heater reports main_mode 5."""
+    await setup_blueair(
+        aws=[make_climate_device(main_mode=5, ap_sub_mode=2, fan_speed=64, fan_speed_0=37)]
+    )
+
+    entity = entity_object(hass, CLIMATE)
+
+    assert entity.hvac_mode is None
+    assert entity.fan_mode is None
+    assert entity_object(hass, CLIMATE).coordinator.hum_sub_mode is NotImplemented

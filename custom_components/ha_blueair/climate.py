@@ -269,8 +269,13 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             return HVACMode.OFF
 
         match _safe_int(self.coordinator.main_mode):
-            case 0 | 5:
+            case 0:
                 return HVACMode.FAN_ONLY
+            case 5:
+                # Humidify is fan-only only on a device that reports hum_sub_mode.
+                # A T10i / T20i that happens to report 5 stays unknown, as before.
+                if self.coordinator.hum_sub_mode is not NotImplemented:
+                    return HVACMode.FAN_ONLY
             case 1:
                 return HVACMode.HEAT
             case 2:
@@ -279,7 +284,7 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
 
     def _coordinator_fan_mode(self, hvac: HVACMode | None) -> str | None:
         if hvac == HVACMode.FAN_ONLY:
-            if _safe_int(self.coordinator.main_mode) == 5:
+            if self._reports_humidify_fan():
                 if _safe_int(self.coordinator.hum_sub_mode) == 2:
                     return FanMode.AUTO.value
                 speed = self.coordinator.fan_speed
@@ -511,9 +516,24 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             await self.coordinator.set_cool_fan_speed(speed)
             return
 
+    def _reports_humidify_fan(self) -> bool:
+        """Return whether this climate device is humidifying with hum_sub_mode.
+
+        Returns:
+            bool: True when the device reports ``hum_sub_mode`` and ``main_mode`` 5.
+        """
+        return (
+            self.coordinator.hum_sub_mode is not NotImplemented
+            and _safe_int(self.coordinator.main_mode) == 5
+        )
+
     def _humidify_fan_only(self) -> bool:
-        """Return whether fan-only is currently the 2-in-1 Pro humidify mode."""
-        return self.hvac_mode == HVACMode.FAN_ONLY and _safe_int(self.coordinator.main_mode) == 5
+        """Return whether fan-only is currently the 2-in-1 Pro humidify mode.
+
+        Returns:
+            bool: True when HVAC fan-only is showing humidify ``main_mode`` 5.
+        """
+        return self.hvac_mode == HVACMode.FAN_ONLY and self._reports_humidify_fan()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set the fan mode."""
