@@ -589,11 +589,55 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
         """Return whether the device is on."""
         return _is_on(self.coordinator)
 
+    def _humidifying(self) -> bool:
+        """Return whether this fan is a 2-in-1 Pro currently in humidify.
+
+        Returns:
+            bool: True when the device reports ``hum_sub_mode`` and
+            ``main_mode`` 5.
+        """
+        return (
+            self.coordinator.hum_sub_mode is not NotImplemented and self.coordinator.main_mode == 5
+        )
+
+    def _humidify_preset_mode(self) -> str | None:
+        """Return the humidify fan preset from ``hum_sub_mode``.
+
+        Returns:
+            str | None: Auto or Night, ``manual_fan`` in manual, or None
+            when the humidify sub-mode is unknown or has no fan preset.
+        """
+        hum_sub_mode = _as_int(self.coordinator.hum_sub_mode)
+        if hum_sub_mode == 2:
+            return MODE_AUTO
+        if hum_sub_mode == 3:
+            return MODE_NIGHT
+        if hum_sub_mode == 1:
+            return MODE_MANUAL_FAN
+        return None
+
+    def _humidify_shows_speed(self) -> bool:
+        """Return whether humidify fan speed is meaningful to show.
+
+        Returns:
+            bool: False while Auto or Night picks the speed.
+        """
+        return self._humidify_preset_mode() not in (MODE_AUTO, MODE_NIGHT)
+
+    async def _async_leave_humidify_presets(self) -> None:
+        """Switch humidify to manual fan so a speed write is honored."""
+        if _as_int(self.coordinator.hum_sub_mode) != 1:
+            await self.coordinator.set_hum_sub_mode(1)
+
     @property
     def percentage(self) -> int | None:
         """Return the current speed percentage."""
         # In a preset the device picks the speed and the percentage UI is
         # actively misleading.
+        if self._humidifying():
+            if not self._humidify_shows_speed():
+                return None
+            return _speed_percentage(self.coordinator)
         if not self._presets.shows_speed(self.coordinator):
             return None
         return _speed_percentage(self.coordinator)
@@ -623,7 +667,10 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
         """
         if percentage > 0:
             await self._async_power_on_if_off()
-        await self._presets.leave_presets(self.coordinator)
+        if self._humidifying():
+            await self._async_leave_humidify_presets()
+        else:
+            await self._presets.leave_presets(self.coordinator)
         await self.coordinator.set_fan_speed(_percentage_speed(self.coordinator, percentage))
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
@@ -633,6 +680,20 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
             preset_mode: The preset label.
         """
         await self._async_power_on_if_off()
+        if self._humidifying():
+            if preset_mode == MODE_AUTO:
+                await self.coordinator.set_hum_sub_mode(2)
+            elif preset_mode == MODE_NIGHT:
+                await self.coordinator.set_hum_sub_mode(3)
+            elif preset_mode == MODE_MANUAL_FAN:
+                await self.coordinator.set_hum_sub_mode(1)
+            else:
+                _LOGGER.debug(
+                    "BlueairAwsFan(%s): ignoring humidify preset_mode=%r",
+                    self.coordinator.id,
+                    preset_mode,
+                )
+            return
         await self._presets.set_preset_mode(self.coordinator, preset_mode)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
@@ -672,7 +733,10 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
             # HomeKit Bridge turns the Night preset switch off with a
             # plain fan.turn_on (no preset, no percentage). Leaving a
             # running fan in Night would keep Night stuck on (issue #508).
-            await self._presets.leave_presets(self.coordinator)
+            if self._humidifying():
+                await self._async_leave_humidify_presets()
+            else:
+                await self._presets.leave_presets(self.coordinator)
         # Otherwise a plain turn on resumes whatever the device was doing
         # (auto, night from standby, its last speed) instead of forcing
         # 50%, and leaves an already-running fan in auto or manual alone
@@ -686,4 +750,6 @@ class BlueairAwsFan(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], FanEntity)
     @property
     def preset_mode(self) -> str | None:
         """Return the current preset mode, e.g., auto, smart, interval, favorite."""
+        if self._humidifying():
+            return self._humidify_preset_mode()
         return self._presets.preset_mode(self.coordinator)
