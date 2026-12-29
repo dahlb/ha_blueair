@@ -69,3 +69,22 @@ def test_icons_use_translation_keys_that_exist() -> None:
     for domain, keys in _load("icons.json")["entity"].items():
         for key in keys:
             assert key in entity_strings[domain], f"{domain}.{key}"
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "strings.json",
+        "translations/en.json",
+        "translations/es.json",
+        "translations/fr.json",
+        "translations/sv.json",
+    ],
+)
+def test_humidifier_mode_labels_include_skin(file_name: str) -> None:
+    """Translate the custom fan_speed and skin humidifier modes in every language file."""
+    states = _load(file_name)["entity"]["humidifier"]["humidifier"]["state_attributes"]["mode"][
+        "state"
+    ]
+    assert states["fan_speed"]
+    assert states["skin"]

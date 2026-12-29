@@ -523,3 +523,73 @@ async def test_two_in_one_pro_climate_reads_humidify_as_fan_only(
 
     assert entity.hvac_mode == HVACMode.FAN_ONLY
     assert entity.fan_mode == fan
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fan_mode", "expected"),
+    [
+        ("auto", {"hum_sub_mode": 2}),
+        ("step1", {"hum_sub_mode": 1, "fan_speed": 11}),
+        ("step2", {"hum_sub_mode": 1, "fan_speed": 37}),
+        ("step3", {"hum_sub_mode": 1, "fan_speed": 64}),
+        ("step4", {"hum_sub_mode": 1, "fan_speed": 91}),
+    ],
+)
+async def test_two_in_one_pro_climate_writes_humidify_fan_mode(
+    hass: Any,
+    setup_blueair: Any,
+    fan_mode: str,
+    expected: dict[str, Any],
+) -> None:
+    """Write humidify fan mode through humsubmode and fanspeed, not purify fields."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=1, fan_speed=11, ap_sub_mode=1)
+    await setup_blueair(aws=[device])
+
+    await hass.services.async_call(
+        "climate",
+        "set_fan_mode",
+        {"entity_id": TWO_IN_ONE_PRO_CLIMATE, "fan_mode": fan_mode},
+        blocking=True,
+    )
+
+    for attribute, value in expected.items():
+        assert getattr(device, attribute) == value
+    assert device.ap_sub_mode == 1
+    assert device.fan_speed_0 is NotImplemented
+    assert [write[1] for write in device.api.writes] == (
+        ["humsubmode"] if fan_mode == "auto" else ["humsubmode", "fanspeed"]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fan_mode", "expected"),
+    [
+        ("auto", {"ap_sub_mode": 2}),
+        ("step2", {"ap_sub_mode": 1, "fan_speed_0": 37}),
+    ],
+)
+async def test_two_in_one_pro_climate_purify_fan_mode_still_writes_apsubmode(
+    hass: Any,
+    setup_blueair: Any,
+    fan_mode: str,
+    expected: dict[str, Any],
+) -> None:
+    """Keep purify-only climate fan writes on apsubmode and fsp0."""
+    device = make_two_in_one_pro(
+        main_mode=0, hum_sub_mode=1, ap_sub_mode=1, fan_speed=11, fan_speed_0=11
+    )
+    await setup_blueair(aws=[device])
+
+    await hass.services.async_call(
+        "climate",
+        "set_fan_mode",
+        {"entity_id": TWO_IN_ONE_PRO_CLIMATE, "fan_mode": fan_mode},
+        blocking=True,
+    )
+
+    for attribute, value in expected.items():
+        assert getattr(device, attribute) == value
+    assert device.hum_sub_mode == 1
+    assert device.main_mode == 0
