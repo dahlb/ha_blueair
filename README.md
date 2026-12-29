@@ -6,23 +6,23 @@
 |----------------------------------------------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
 | custom\_components/ha\_blueair/\_\_init\_\_.py             |      304 |        0 |       70 |        4 |     99% |192-\>exit, 374-\>376, 398-\>400, 670-\>681 |
 | custom\_components/ha\_blueair/binary\_sensor.py           |       31 |        0 |        0 |        0 |    100% |           |
-| custom\_components/ha\_blueair/climate.py                  |      343 |        0 |      110 |        5 |     99% |315-\>exit, 448-\>451, 492-\>exit, 523-\>526, 541-\>546 |
+| custom\_components/ha\_blueair/climate.py                  |      361 |        0 |      122 |        5 |     99% |334-\>exit, 467-\>470, 511-\>exit, 564-\>567, 586-\>591 |
 | custom\_components/ha\_blueair/cloud\_region.py            |       13 |        0 |        2 |        0 |    100% |           |
 | custom\_components/ha\_blueair/config\_flow.py             |      105 |        0 |       18 |        0 |    100% |           |
-| custom\_components/ha\_blueair/const.py                    |       36 |        0 |        0 |        0 |    100% |           |
-| custom\_components/ha\_blueair/coordinator.py              |      240 |        1 |        8 |        1 |     99% |157-\>159, 250 |
-| custom\_components/ha\_blueair/coordinator\_device.py      |      208 |        0 |       24 |        0 |    100% |           |
-| custom\_components/ha\_blueair/coordinator\_device\_aws.py |      280 |        1 |       26 |        1 |     99% |       197 |
+| custom\_components/ha\_blueair/const.py                    |       46 |        0 |        0 |        0 |    100% |           |
+| custom\_components/ha\_blueair/coordinator.py              |      245 |        1 |        8 |        1 |     99% |157-\>159, 250 |
+| custom\_components/ha\_blueair/coordinator\_device.py      |      213 |        0 |       24 |        0 |    100% |           |
+| custom\_components/ha\_blueair/coordinator\_device\_aws.py |      286 |        1 |       26 |        1 |     99% |       197 |
 | custom\_components/ha\_blueair/diagnostics.py              |       50 |        0 |       18 |        2 |     97% |72-\>77, 87-\>120 |
 | custom\_components/ha\_blueair/entity.py                   |       45 |        0 |        6 |        0 |    100% |           |
-| custom\_components/ha\_blueair/fan.py                      |      226 |        0 |       72 |        2 |     99% |299-\>exit, 515-\>exit |
-| custom\_components/ha\_blueair/humidifier.py               |       90 |        0 |       12 |        0 |    100% |           |
+| custom\_components/ha\_blueair/fan.py                      |      267 |        1 |      100 |        3 |     99% |520-\>exit, 647-\>exit, 709 |
+| custom\_components/ha\_blueair/humidifier.py               |      172 |        0 |       52 |        1 |     99% |222-\>exit |
 | custom\_components/ha\_blueair/light.py                    |      107 |        0 |       18 |        3 |     98% |94-\>96, 138-\>140, 182-\>184 |
 | custom\_components/ha\_blueair/mqtt\_mapping.py            |        9 |        0 |        4 |        0 |    100% |           |
 | custom\_components/ha\_blueair/repairs.py                  |       47 |        0 |        6 |        1 |     98% |   96-\>99 |
 | custom\_components/ha\_blueair/sensor.py                   |      102 |        0 |       10 |        0 |    100% |           |
 | custom\_components/ha\_blueair/switch.py                   |       37 |        0 |        0 |        0 |    100% |           |
-| **TOTAL**                                                  | **2273** |    **2** |  **404** |   **19** | **99%** |           |
+| **TOTAL**                                                  | **2440** |    **3** |  **484** |   **21** | **99%** |           |
 
 
 ## Setup coverage badge
