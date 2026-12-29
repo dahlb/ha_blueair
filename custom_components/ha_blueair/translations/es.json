@@ -116,7 +116,8 @@
         "state_attributes": {
           "mode": {
             "state": {
-              "fan_speed": "Velocidad del ventilador"
+              "fan_speed": "Velocidad del ventilador",
+              "skin": "Piel"
             }
           }
         }

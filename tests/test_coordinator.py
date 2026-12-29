@@ -30,6 +30,7 @@ from .conftest import (
     make_humidifier,
     make_legacy_device,
     make_purifier,
+    make_two_in_one_pro,
 )
 
 # AWS-only readings the legacy REST API never reports.
@@ -53,6 +54,7 @@ LEGACY_UNSUPPORTED = [
     "cool_sub_mode",
     "cool_fan_speed",
     "ap_sub_mode",
+    "hum_sub_mode",
     "fan_speed_0",
     "temperature_unit",
     "rssi",
@@ -78,6 +80,7 @@ LEGACY_UNSUPPORTED_COMMANDS = [
     ("set_cool_sub_mode", 1),
     ("set_cool_fan_speed", 11),
     ("set_ap_sub_mode", 1),
+    ("set_hum_sub_mode", 2),
     ("set_fan_speed_0", 11),
 ]
 
@@ -442,6 +445,23 @@ async def test_aws_coordinator_tolerates_malformed_values(
     assert coordinator.timer_state == 1
     assert coordinator.hour_format is False
     assert coordinator.cool_sub_mode == 1
+
+
+@pytest.mark.asyncio
+async def test_aws_coordinator_exposes_and_writes_hum_sub_mode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Read and write the 2-in-1 Pro humidify sub-mode through the AWS coordinator."""
+    device = make_two_in_one_pro(hum_sub_mode=1)
+    entry = await setup_blueair(aws=[device])
+    coordinator = entry.runtime_data.aws_devices[0]
+
+    assert coordinator.hum_sub_mode == 1
+
+    await coordinator.set_hum_sub_mode(5)
+
+    assert device.hum_sub_mode == 5
+    assert coordinator.hum_sub_mode == 5
 
 
 @pytest.mark.asyncio

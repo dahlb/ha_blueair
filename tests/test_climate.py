@@ -22,7 +22,7 @@ from custom_components.ha_blueair.climate import (
 from custom_components.ha_blueair.config_flow import ConfigFlowHandler
 from custom_components.ha_blueair.const import DOMAIN
 
-from .conftest import entity_object, make_climate_device
+from .conftest import entity_object, make_climate_device, make_two_in_one_pro
 
 
 def make_coordinator(**overrides: Any) -> SimpleNamespace:
@@ -41,6 +41,8 @@ def make_coordinator(**overrides: Any) -> SimpleNamespace:
         "main_mode": 1,
         "heat_sub_mode": 2,
         "ap_sub_mode": 2,
+        "hum_sub_mode": NotImplemented,
+        "fan_speed": 11,
         "fan_speed_0": 11,
         "heat_fan_speed": 11,
         "cool_fan_speed": 11,
@@ -486,3 +488,188 @@ async def test_climate_polls_to_confirm_heat(hass: Any, setup_blueair: Any) -> N
     assert entity._cancel_heat_check is None
     assert hass.states.get(CLIMATE).state == "fan_only"
     assert _heat_refused_issue(hass) is not None
+
+
+TWO_IN_ONE_PRO_CLIMATE = "climate.unit_climate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "fan"),
+    [
+        ({"main_mode": 5, "hum_sub_mode": 2, "fan_speed": 64}, "auto"),
+        ({"main_mode": 5, "hum_sub_mode": 1, "fan_speed": 11}, "step1"),
+        ({"main_mode": 5, "hum_sub_mode": 3, "fan_speed": 64}, "step3"),
+        ({"main_mode": 5, "hum_sub_mode": 5, "fan_speed": 91}, "step4"),
+        ({"main_mode": 5, "hum_sub_mode": 1, "fan_speed": None, "fan_speed_0": 37}, "step2"),
+        (
+            {"main_mode": 5, "hum_sub_mode": 1, "fan_speed": NotImplemented, "fan_speed_0": 11},
+            "step1",
+        ),
+        ({"main_mode": 0, "ap_sub_mode": 2, "fan_speed": 64, "fan_speed_0": 11}, "auto"),
+        ({"main_mode": 0, "ap_sub_mode": 1, "fan_speed": 64, "fan_speed_0": 37}, "step2"),
+    ],
+)
+async def test_two_in_one_pro_climate_reads_humidify_as_fan_only(
+    hass: Any,
+    setup_blueair: Any,
+    overrides: dict[str, Any],
+    fan: str,
+) -> None:
+    """Show fan-only for 2-in-1 Pro humidify and keep purify-only fan reporting."""
+    await setup_blueair(aws=[make_two_in_one_pro(**overrides)])
+
+    entity = entity_object(hass, TWO_IN_ONE_PRO_CLIMATE)
+
+    assert entity.hvac_mode == HVACMode.FAN_ONLY
+    assert entity.fan_mode == fan
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fan_mode", "expected"),
+    [
+        ("auto", {"hum_sub_mode": 2}),
+        ("step1", {"hum_sub_mode": 1, "fan_speed": 11}),
+        ("step2", {"hum_sub_mode": 1, "fan_speed": 37}),
+        ("step3", {"hum_sub_mode": 1, "fan_speed": 64}),
+        ("step4", {"hum_sub_mode": 1, "fan_speed": 91}),
+    ],
+)
+async def test_two_in_one_pro_climate_writes_humidify_fan_mode(
+    hass: Any,
+    setup_blueair: Any,
+    fan_mode: str,
+    expected: dict[str, Any],
+) -> None:
+    """Write humidify fan mode through humsubmode and fanspeed, not purify fields."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=1, fan_speed=11, ap_sub_mode=1)
+    await setup_blueair(aws=[device])
+
+    await hass.services.async_call(
+        "climate",
+        "set_fan_mode",
+        {"entity_id": TWO_IN_ONE_PRO_CLIMATE, "fan_mode": fan_mode},
+        blocking=True,
+    )
+
+    for attribute, value in expected.items():
+        assert getattr(device, attribute) == value
+    assert device.ap_sub_mode == 1
+    assert device.fan_speed_0 is NotImplemented
+    assert [write[1] for write in device.api.writes] == (
+        ["humsubmode"] if fan_mode == "auto" else ["humsubmode", "fanspeed"]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fan_mode", "expected"),
+    [
+        ("auto", {"ap_sub_mode": 2}),
+        ("step2", {"ap_sub_mode": 1, "fan_speed_0": 37}),
+    ],
+)
+async def test_two_in_one_pro_climate_purify_fan_mode_still_writes_apsubmode(
+    hass: Any,
+    setup_blueair: Any,
+    fan_mode: str,
+    expected: dict[str, Any],
+) -> None:
+    """Keep purify-only climate fan writes on apsubmode and fsp0."""
+    device = make_two_in_one_pro(
+        main_mode=0, hum_sub_mode=1, ap_sub_mode=1, fan_speed=11, fan_speed_0=11
+    )
+    await setup_blueair(aws=[device])
+
+    await hass.services.async_call(
+        "climate",
+        "set_fan_mode",
+        {"entity_id": TWO_IN_ONE_PRO_CLIMATE, "fan_mode": fan_mode},
+        blocking=True,
+    )
+
+    for attribute, value in expected.items():
+        assert getattr(device, attribute) == value
+    assert device.hum_sub_mode == 1
+    assert device.main_mode == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "expected_writes", "expected"),
+    [
+        (
+            {
+                "main_mode": 5,
+                "hum_sub_mode": 1,
+                "fan_speed": 37,
+                "fan_speed_0": 11,
+                "ap_sub_mode": 2,
+            },
+            ["mainmode", "apsubmode", "fsp0"],
+            {"main_mode": 0, "ap_sub_mode": 1, "fan_speed_0": 37},
+        ),
+        (
+            {
+                "main_mode": 5,
+                "hum_sub_mode": 2,
+                "fan_speed": 64,
+                "fan_speed_0": 11,
+                "ap_sub_mode": 1,
+            },
+            ["mainmode", "apsubmode"],
+            {"main_mode": 0, "ap_sub_mode": 2},
+        ),
+        (
+            {
+                "standby": True,
+                "main_mode": 5,
+                "hum_sub_mode": 2,
+                "fan_speed": 64,
+                "fan_speed_0": 11,
+                "ap_sub_mode": 1,
+            },
+            ["standby", "mainmode", "apsubmode"],
+            {"main_mode": 0, "ap_sub_mode": 2},
+        ),
+    ],
+)
+async def test_two_in_one_pro_climate_fan_only_writes_purify_mode(
+    hass: Any,
+    setup_blueair: Any,
+    overrides: dict[str, Any],
+    expected_writes: list[str],
+    expected: dict[str, Any],
+) -> None:
+    """Turn humidify off with fan_only and write the matching purify fan settings."""
+    device = make_two_in_one_pro(**overrides)
+    await setup_blueair(aws=[device])
+
+    await hass.services.async_call(
+        "climate",
+        "set_hvac_mode",
+        {"entity_id": TWO_IN_ONE_PRO_CLIMATE, "hvac_mode": "fan_only"},
+        blocking=True,
+    )
+
+    assert device.standby is False
+    for attribute, value in expected.items():
+        assert getattr(device, attribute) == value
+    assert [write[1] for write in device.api.writes] == expected_writes
+
+
+@pytest.mark.asyncio
+async def test_t10i_climate_ignores_main_mode_5_without_hum_sub_mode(
+    hass: Any, setup_blueair: Any
+) -> None:
+    """Keep T10i climate reads unchanged if the heater reports main_mode 5."""
+    await setup_blueair(
+        aws=[make_climate_device(main_mode=5, ap_sub_mode=2, fan_speed=64, fan_speed_0=37)]
+    )
+
+    entity = entity_object(hass, CLIMATE)
+
+    assert entity.hvac_mode is None
+    assert entity.fan_mode is None
+    assert entity_object(hass, CLIMATE).coordinator.hum_sub_mode is NotImplemented

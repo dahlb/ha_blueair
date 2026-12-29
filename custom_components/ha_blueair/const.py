@@ -76,6 +76,7 @@ DEFAULT_FAN_SPEED_PERCENTAGE = 50
 MODE_FAN_SPEED = "fan_speed"
 MODE_AUTO = "auto"
 MODE_NIGHT = "night"
+MODE_SKIN = "skin"
 
 # Additional preset modes used by Blueair Signature-series air
 # purifiers (SP1i / SP3i / SP4i, type_name='blue40', hw='l_blue40'),
@@ -89,3 +90,17 @@ MODE_NIGHT = "night"
 # Phase 3 tracking in dahlb/ha_blueair#353).
 MODE_MANUAL_FAN = "manual_fan"
 MODE_ECO = "eco"
+
+# 2-in-1 Pro main modes. Humidify is 5; turning humidify off writes 0 and
+# leaves the purifier running.
+MAIN_MODE_PURIFY = 0
+MAIN_MODE_HUMIDIFY = 5
+# Purify fan sub-modes on the 2-in-1 Pro (`apsubmode`).
+AP_SUB_MODE_MANUAL = 1
+AP_SUB_MODE_AUTO = 2
+AP_SUB_MODE_NIGHT = 3
+# Humidify fan sub-modes on the 2-in-1 Pro (`humsubmode`).
+HUM_SUB_MODE_FAN = 1
+HUM_SUB_MODE_AUTO = 2
+HUM_SUB_MODE_NIGHT = 3
+HUM_SUB_MODE_SKIN = 5

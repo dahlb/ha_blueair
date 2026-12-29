@@ -287,6 +287,15 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
         return self.blueair_api_device.ap_sub_mode
 
     @property
+    def hum_sub_mode(self) -> Capability[int]:
+        """Return the humidify sub mode.
+
+        Values follow the 2-in-1 Pro firmware enum: 1=Fan, 2=Auto, 3=Night,
+        5=Skin.
+        """
+        return self.blueair_api_device.hum_sub_mode
+
+    @property
     def fan_speed_0(self) -> Capability[int]:
         """Return the fan speed 0 value."""
         return self.blueair_api_device.fan_speed_0
@@ -461,6 +470,11 @@ class BlueairUpdateCoordinatorDeviceAws(BlueairUpdateCoordinator):
     async def set_ap_sub_mode(self, value: int) -> None:
         """Set the air purifier sub mode."""
         await self._async_device_command(self.blueair_api_device.set_ap_sub_mode(value))
+        await self._async_refresh_after_command()
+
+    async def set_hum_sub_mode(self, value: int) -> None:
+        """Set the humidify sub mode."""
+        await self._async_device_command(self.blueair_api_device.set_hum_sub_mode(value))
         await self._async_refresh_after_command()
 
     async def set_fan_speed_0(self, value: int) -> None:

@@ -39,6 +39,7 @@ from .conftest import (
     make_combo,
     make_legacy_device,
     make_purifier,
+    make_two_in_one_pro,
 )
 
 PURIFIER = "fan.bedroom_fan"
@@ -359,6 +360,162 @@ async def test_two_in_one_pro_fan_keeps_presets(
     await _call(hass, SERVICE_SET_PRESET_MODE, entity_id, preset_mode="night")
     assert device.ap_sub_mode == 3
     assert hass.states.get(entity_id).attributes["preset_mode"] == "night"
+
+
+TWO_IN_ONE_PRO_FAN = "fan.unit_fan"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "preset", "percentage"),
+    [
+        ({"main_mode": 5, "hum_sub_mode": 2, "fan_speed": 64, "ap_sub_mode": 1}, "auto", None),
+        (
+            {"main_mode": 5, "hum_sub_mode": 1, "fan_speed": 37, "ap_sub_mode": 2},
+            "manual_fan",
+            40,
+        ),
+        ({"main_mode": 5, "hum_sub_mode": 3, "fan_speed": 64, "ap_sub_mode": 1}, "night", None),
+    ],
+)
+async def test_two_in_one_pro_fan_reads_humidify_mode_and_speed(
+    hass: HomeAssistant,
+    setup_blueair: Callable[..., Any],
+    overrides: dict[str, Any],
+    preset: str,
+    percentage: int | None,
+) -> None:
+    """Read humidify Auto/Manual from humsubmode and speed from fanspeed."""
+    await setup_blueair(aws=[make_two_in_one_pro(**overrides)])
+
+    state = hass.states.get(TWO_IN_ONE_PRO_FAN)
+
+    assert state is not None
+    assert state.attributes[ATTR_PRESET_MODE] == preset
+    assert state.attributes[ATTR_PERCENTAGE] == percentage
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_auto_writes_humsubmode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Write humidify Auto through humsubmode, not the purify apsubmode."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=1, ap_sub_mode=1, fan_speed=37)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="auto")
+
+    assert device.hum_sub_mode == 2
+    assert device.ap_sub_mode == 1
+    assert [write[1] for write in device.api.writes] == ["humsubmode"]
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_speed_writes_manual_and_fanspeed(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Leave humidify Auto and write the requested speed on the humidify fan."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=2, ap_sub_mode=2, fan_speed=64)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_SET_PERCENTAGE, TWO_IN_ONE_PRO_FAN, percentage=40)
+
+    assert device.hum_sub_mode == 1
+    assert device.fan_speed == 37
+    assert device.ap_sub_mode == 2
+    assert [write[1] for write in device.api.writes] == ["humsubmode", "fanspeed"]
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_off_still_uses_standby(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Turn the whole 2-in-1 Pro off from the fan entity while humidifying."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=2)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_TURN_OFF, TWO_IN_ONE_PRO_FAN)
+
+    assert device.standby is True
+    assert device.main_mode == 5
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_night_and_manual_write_humsubmode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Write humidify Night and Manual through humsubmode."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=2, ap_sub_mode=2)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="night")
+    assert device.hum_sub_mode == 3
+    assert device.ap_sub_mode == 2
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="manual_fan")
+    assert device.hum_sub_mode == 1
+    assert device.ap_sub_mode == 2
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_humidify_turn_on_leaves_night(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Leave humidify Night on a plain turn_on of an already-running fan."""
+    device = make_two_in_one_pro(main_mode=5, hum_sub_mode=3, ap_sub_mode=3)
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_TURN_ON, TWO_IN_ONE_PRO_FAN)
+
+    assert device.hum_sub_mode == 1
+    assert device.ap_sub_mode == 3
+    assert [write[1] for write in device.api.writes] == ["humsubmode"]
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_hides_eco_while_humidifying(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Leave Eco out of the fan presets while humidifying, and keep it in purify-only."""
+    humidifying = make_two_in_one_pro(main_mode=5, hum_sub_mode=2)
+    await setup_blueair(aws=[humidifying])
+
+    humidify_state = hass.states.get(TWO_IN_ONE_PRO_FAN)
+    assert humidify_state is not None
+    assert humidify_state.attributes["preset_modes"] == ["manual_fan", "auto", "night"]
+
+    purifying = make_two_in_one_pro(
+        uuid="two-in-one-pro-2",
+        name="Purify",
+        main_mode=0,
+        hum_sub_mode=1,
+        ap_sub_mode=1,
+    )
+    await setup_blueair(aws=[purifying])
+
+    purify_state = hass.states.get("fan.purify_fan")
+    assert purify_state is not None
+    assert purify_state.attributes["preset_modes"] == ["manual_fan", "auto", "night", "eco"]
+
+
+@pytest.mark.asyncio
+async def test_two_in_one_pro_fan_purify_still_writes_apsubmode(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep purify-only 2-in-1 Pro fan presets on apsubmode."""
+    device = make_two_in_one_pro(main_mode=0, hum_sub_mode=1, ap_sub_mode=1, fan_speed=37)
+    await setup_blueair(aws=[device])
+
+    state = hass.states.get(TWO_IN_ONE_PRO_FAN)
+    assert state is not None
+    assert state.attributes[ATTR_PRESET_MODE] == "manual_fan"
+
+    await _call(hass, SERVICE_SET_PRESET_MODE, TWO_IN_ONE_PRO_FAN, preset_mode="auto")
+
+    assert device.ap_sub_mode == 2
+    assert device.hum_sub_mode == 1
+    assert "apsubmode" in [write[1] for write in device.api.writes]
+    assert "humsubmode" not in [write[1] for write in device.api.writes]
 
 
 @pytest.mark.asyncio
@@ -731,3 +888,96 @@ async def test_unknown_presets_write_nothing(family: Any) -> None:
     for name in vars(coordinator):
         if name.startswith("set_"):
             getattr(coordinator, name).assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_signature_fan_writes_match_upstream_main(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep Signature fan speed, preset, and off writes the same as dahlb main."""
+    device = make_aws_device(
+        uuid="sig-1", name="Study", hw="l_blue40", standby=False, fan_speed=37, ap_sub_mode=1
+    )
+    await setup_blueair(aws=[device])
+    entity_id = "fan.study_fan"
+
+    await _call(hass, SERVICE_SET_PERCENTAGE, entity_id, percentage=100)
+    assert device.api.writes == [("sig-1", "fanspeed", 91)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_SET_PRESET_MODE, entity_id, preset_mode="auto")
+    assert device.api.writes == [("sig-1", "apsubmode", 2), ("sig-1", "fanspeed", 11)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_SET_PRESET_MODE, entity_id, preset_mode="eco")
+    assert device.api.writes == [("sig-1", "apsubmode", 4), ("sig-1", "fanspeed", 11)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_TURN_OFF, entity_id)
+    assert device.api.writes == [("sig-1", "standby", True)]
+
+
+@pytest.mark.asyncio
+async def test_combo_fan_writes_match_upstream_main(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep DH3i combo fan speed, preset, and off writes the same as dahlb main."""
+    device = make_combo(combo_mode=1, fan_speed=37)
+    await setup_blueair(aws=[device])
+    entity_id = "fan.living_room_fan"
+
+    await _call(hass, SERVICE_SET_PERCENTAGE, entity_id, percentage=100)
+    assert device.api.writes == [("combo-1", "fanspeed", 91)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_SET_PRESET_MODE, entity_id, preset_mode="night")
+    assert device.api.writes == [("combo-1", "mode", 3)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_TURN_OFF, entity_id)
+    assert device.api.writes == [("combo-1", "standby", True)]
+
+
+@pytest.mark.asyncio
+async def test_classic_fan_writes_match_upstream_main(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep classic AWS purifier fan speed, preset, and off writes the same as dahlb main."""
+    device = make_purifier()
+    await setup_blueair(aws=[device])
+
+    await _call(hass, SERVICE_SET_PERCENTAGE, PURIFIER, percentage=100)
+    assert device.api.writes == [("purifier-1", "fanspeed", 91)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_SET_PRESET_MODE, PURIFIER, preset_mode="auto")
+    assert device.api.writes == [("purifier-1", "automode", True)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_SET_PRESET_MODE, PURIFIER, preset_mode="night")
+    assert device.api.writes == [("purifier-1", "nightmode", True)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_TURN_OFF, PURIFIER)
+    assert device.api.writes == [("purifier-1", "standby", True)]
+
+
+@pytest.mark.asyncio
+async def test_legacy_fan_writes_match_upstream_main(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep legacy purifier fan speed, preset, and off writes the same as dahlb main."""
+    device = make_legacy_device()
+    await setup_blueair(legacy=[device])
+    entity_id = "fan.hallway_fan"
+
+    await _call(hass, SERVICE_SET_PERCENTAGE, entity_id, percentage=100)
+    assert device.api.writes == [("fan_speed", "3")]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_SET_PRESET_MODE, entity_id, preset_mode="auto")
+    assert device.api.writes == [("fan_auto_mode", True)]
+
+    device.api.writes.clear()
+    await _call(hass, SERVICE_TURN_OFF, entity_id)
+    assert device.api.writes == [("fan_speed", "0")]

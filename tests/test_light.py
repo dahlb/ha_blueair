@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, State
 import pytest
 from pytest_homeassistant.common import mock_restore_cache
 
-from .conftest import make_humidifier, make_legacy_device, make_purifier
+from .conftest import make_humidifier, make_legacy_device, make_purifier, make_two_in_one_pro
 
 
 async def _call(hass: HomeAssistant, service: str, entity_id: str, **data: Any) -> None:
@@ -116,3 +116,22 @@ async def test_lights_that_start_off_restore_their_last_brightness(
 
     assert state.state == "off"
     assert state.attributes["last_brightness"] == expected
+
+
+@pytest.mark.asyncio
+async def test_three_step_mood_light_raw_one_is_on_and_brightness_85_writes_one(
+    hass: HomeAssistant, setup_blueair: Callable[..., Any]
+) -> None:
+    """Keep the upstream mood-light path: raw 1 is on at brightness 85, and 85 writes 1."""
+    device = make_two_in_one_pro(mood_brightness=1)
+    await setup_blueair(aws=[device])
+    entity_id = "light.unit_mood_light"
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "on"
+    assert state.attributes[ATTR_BRIGHTNESS] == 85
+
+    await _call(hass, SERVICE_TURN_ON, entity_id, brightness=85)
+    assert device.mood_brightness == 1
+    assert device.api.writes[-1][1:] == ("nlbrightness", 1)

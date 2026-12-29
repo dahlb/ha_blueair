@@ -375,6 +375,11 @@ class BlueairUpdateCoordinator(ABC, DataUpdateCoordinator[str]):
 
     @property
     @abstractmethod
+    def hum_sub_mode(self) -> Capability[int]:
+        """Return the humidify sub mode."""
+
+    @property
+    @abstractmethod
     def fan_speed_0(self) -> Capability[int]:
         """Return the fan speed 0 value."""
 
@@ -522,6 +527,10 @@ class BlueairUpdateCoordinator(ABC, DataUpdateCoordinator[str]):
     @abstractmethod
     async def set_ap_sub_mode(self, value: int) -> None:
         """Set the air purifier sub mode."""
+
+    @abstractmethod
+    async def set_hum_sub_mode(self, value: int) -> None:
+        """Set the humidify sub mode."""
 
     @abstractmethod
     async def set_fan_speed_0(self, value: int) -> None:

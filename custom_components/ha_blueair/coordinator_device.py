@@ -259,6 +259,11 @@ class BlueairUpdateCoordinatorDevice(BlueairUpdateCoordinator):
         return NotImplemented
 
     @property
+    def hum_sub_mode(self) -> Capability[int]:
+        """Return the humidify sub mode."""
+        return NotImplemented
+
+    @property
     def fan_speed_0(self) -> Capability[int]:
         """Return the fan speed 0 value."""
         return NotImplemented
@@ -363,6 +368,10 @@ class BlueairUpdateCoordinatorDevice(BlueairUpdateCoordinator):
 
     async def set_ap_sub_mode(self, value: int) -> None:
         """Set the air purifier sub mode."""
+        raise NotImplementedError
+
+    async def set_hum_sub_mode(self, value: int) -> None:
+        """Set the humidify sub mode."""
         raise NotImplementedError
 
     async def set_fan_speed_0(self, value: int) -> None:

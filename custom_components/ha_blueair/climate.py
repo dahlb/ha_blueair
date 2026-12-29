@@ -16,7 +16,15 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from . import BlueairConfigEntry
-from .const import DOMAIN, ISSUE_HEAT_REFUSED, FanMode
+from .const import (
+    DOMAIN,
+    HUM_SUB_MODE_AUTO,
+    HUM_SUB_MODE_FAN,
+    ISSUE_HEAT_REFUSED,
+    MAIN_MODE_HUMIDIFY,
+    MAIN_MODE_PURIFY,
+    FanMode,
+)
 from .coordinator import BlueairUpdateCoordinator
 from .coordinator_device_aws import BlueairUpdateCoordinatorDeviceAws
 from .entity import BlueairEntity, async_setup_entry_helper
@@ -268,17 +276,28 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
         if self.coordinator.is_on is False:
             return HVACMode.OFF
 
-        match _safe_int(self.coordinator.main_mode):
-            case 0:
-                return HVACMode.FAN_ONLY
-            case 1:
-                return HVACMode.HEAT
-            case 2:
-                return HVACMode.COOL
+        main_mode = _safe_int(self.coordinator.main_mode)
+        if main_mode == MAIN_MODE_PURIFY:
+            return HVACMode.FAN_ONLY
+        if main_mode == MAIN_MODE_HUMIDIFY and self.coordinator.hum_sub_mode is not NotImplemented:
+            # Humidify is fan-only only on a device that reports hum_sub_mode.
+            # A T10i / T20i that happens to report 5 stays unknown, as before.
+            return HVACMode.FAN_ONLY
+        if main_mode == 1:
+            return HVACMode.HEAT
+        if main_mode == 2:
+            return HVACMode.COOL
         return None
 
     def _coordinator_fan_mode(self, hvac: HVACMode | None) -> str | None:
         if hvac == HVACMode.FAN_ONLY:
+            if self._reports_humidify_fan():
+                if _safe_int(self.coordinator.hum_sub_mode) == HUM_SUB_MODE_AUTO:
+                    return FanMode.AUTO.value
+                speed = self.coordinator.fan_speed
+                if speed in (None, NotImplemented):
+                    speed = self.coordinator.fan_speed_0
+                return _fan_mode_from_speed(speed)
             if _safe_int(self.coordinator.ap_sub_mode) == 2:
                 return FanMode.AUTO.value
             return _fan_mode_from_speed(self.coordinator.fan_speed_0)
@@ -428,7 +447,7 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             return
 
         mode_map: dict[HVACMode, int] = {
-            HVACMode.FAN_ONLY: 0,
+            HVACMode.FAN_ONLY: MAIN_MODE_PURIFY,
             HVACMode.HEAT: 1,
             HVACMode.COOL: 2,
         }
@@ -504,6 +523,25 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             await self.coordinator.set_cool_fan_speed(speed)
             return
 
+    def _reports_humidify_fan(self) -> bool:
+        """Return whether this climate device is humidifying with hum_sub_mode.
+
+        Returns:
+            bool: True when the device reports ``hum_sub_mode`` and ``main_mode`` 5.
+        """
+        return (
+            self.coordinator.hum_sub_mode is not NotImplemented
+            and _safe_int(self.coordinator.main_mode) == MAIN_MODE_HUMIDIFY
+        )
+
+    def _humidify_fan_only(self) -> bool:
+        """Return whether fan-only is currently the 2-in-1 Pro humidify mode.
+
+        Returns:
+            bool: True when HVAC fan-only is showing humidify ``main_mode`` 5.
+        """
+        return self.hvac_mode == HVACMode.FAN_ONLY and self._reports_humidify_fan()
+
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set the fan mode."""
         self._start_optimistic()
@@ -519,7 +557,10 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
             match self.hvac_mode:
                 case HVACMode.FAN_ONLY:
                     self._remember_last_fan_mode(HVACMode.FAN_ONLY, FanMode.AUTO.value)
-                    await self.coordinator.set_ap_sub_mode(2)
+                    if self._humidify_fan_only():
+                        await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_AUTO)
+                    else:
+                        await self.coordinator.set_ap_sub_mode(2)
                 case HVACMode.HEAT:
                     self._remember_last_fan_mode(HVACMode.HEAT, FanMode.AUTO.value)
                     await self.coordinator.set_heat_sub_mode(2)
@@ -532,8 +573,12 @@ class BlueairThermostat(BlueairEntity[BlueairUpdateCoordinatorDeviceAws], Climat
         match self.hvac_mode:
             case HVACMode.FAN_ONLY:
                 self._remember_last_fan_mode(HVACMode.FAN_ONLY, fan_mode)
-                await self.coordinator.set_ap_sub_mode(1)
-                await self.coordinator.set_fan_speed_0(speed)
+                if self._humidify_fan_only():
+                    await self.coordinator.set_hum_sub_mode(HUM_SUB_MODE_FAN)
+                    await self.coordinator.set_fan_speed(speed)
+                else:
+                    await self.coordinator.set_ap_sub_mode(1)
+                    await self.coordinator.set_fan_speed_0(speed)
             case HVACMode.HEAT:
                 self._remember_last_fan_mode(HVACMode.HEAT, fan_mode)
                 await self.coordinator.set_heat_sub_mode(1)
